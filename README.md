@@ -1,6 +1,8 @@
 # Hamon · Wi-Fi 扫描与信道分析
 
-从零编写的 Android Wi-Fi 扫描、地勘与信道分析工具。应用名称为 Hamon，包名为 `dev.hamon.wifi`，当前版本 0.4.0。项目未以第三方 Wi-Fi 分析器为参考；仅使用官方平台 API 与声明的通用依赖。所有界面图标来自 AndroidX Material Icons Extended，桌面图标也是同一套 `Icons.Rounded.Wifi` 的矢量路径，无网络图片或位图资源。
+从零编写的 Android Wi-Fi 扫描、地勘与信道分析工具。应用名称为 Hamon，包名为 `dev.hamon.wifi`，当前版本 0.4.1。项目未以第三方 Wi-Fi 分析器为参考；仅使用官方平台 API 与声明的通用依赖。所有界面图标来自 AndroidX Material Icons Extended，桌面图标也是同一套 `Icons.Rounded.Wifi` 的矢量路径，无网络图片或位图资源。
+
+在底栏横向拖动，玻璃透镜会随手指移动并放大。松手时，透镜弹回最近的标签并切换页面，也可以直接点击标签。
 
 ## 0.4.0：多主题、浮动玻璃导航与扫描连续性
 

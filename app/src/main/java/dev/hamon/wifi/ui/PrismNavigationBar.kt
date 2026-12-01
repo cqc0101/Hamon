@@ -1,10 +1,11 @@
 package dev.hamon.wifi.ui
 
 import android.os.Build
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -32,14 +33,19 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Original backdrop compositor: cropped scene, blur, a moving magnifying lens and edge lights. */
 @Composable
@@ -49,14 +55,54 @@ fun PrismNavigationBar(scene: GraphicsLayer, selected: MainDestination,
     val dark = LocalHamonDark.current
     val frosted = rememberGraphicsLayer()
     val density = LocalDensity.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val blur = remember(density) { BlurEffect(with(density) { 18.dp.toPx() }, with(density) { 18.dp.toPx() }, TileMode.Clamp) }
     var origin by remember { mutableStateOf(Offset.Zero) }
-    val destination by animateFloatAsState(selected.ordinal.toFloat(), spring(dampingRatio = .84f, stiffness = 380f), label = "导航透镜")
+    val tabs = MainDestination.entries
+    val selectTab by rememberUpdatedState(onSelect)
+    val settled = remember { Animatable(selected.ordinal.toFloat()) }
+    var dragPosition by remember { mutableStateOf<Float?>(null) }
+    var releasePosition by remember { mutableStateOf<Float?>(null) }
+    val dragging = dragPosition != null
+    LaunchedEffect(selected, dragging) {
+        if (!dragging) {
+            releasePosition?.let { settled.snapTo(it) }
+            releasePosition = null
+            settled.animateTo(selected.ordinal.toFloat(), spring(dampingRatio = .62f, stiffness = 410f))
+        }
+    }
+    val lift by animateFloatAsState(
+        if (dragging) 1f else 0f, spring(dampingRatio = .58f, stiffness = 460f), label = "玻璃透镜形变"
+    )
     val shape = RoundedCornerShape(29.dp)
     Box(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp)) {
         Box(Modifier.fillMaxWidth().height(76.dp)
             .shadow(18.dp, shape, ambientColor = Color.Black.copy(alpha = .28f), spotColor = Color.Black.copy(alpha = .32f))
-            .clip(shape).onGloballyPositioned { origin = it.positionInRoot() }) {
+            .clip(shape)
+            .onGloballyPositioned { origin = it.positionInRoot() }
+            .testTag("prism_navigation")
+            .pointerInput(tabs, rtl) {
+                fun positionAt(x: Float): Float {
+                    val inset = 6.dp.toPx()
+                    val cellWidth = (size.width - 2 * inset) / tabs.size
+                    if (cellWidth <= 0f) return 0f
+                    val physical = ((x - inset) / cellWidth - .5f)
+                        .coerceIn(0f, tabs.lastIndex.toFloat())
+                    return if (rtl) tabs.lastIndex - physical else physical
+                }
+                fun finishDrag(commit: Boolean) {
+                    val position = dragPosition ?: return
+                    releasePosition = position
+                    dragPosition = null
+                    if (commit) selectTab(tabs[position.roundToInt()])
+                }
+                detectHorizontalDragGestures(
+                    onDragStart = { dragPosition = positionAt(it.x) },
+                    onHorizontalDrag = { change, _ -> dragPosition = positionAt(change.position.x) },
+                    onDragEnd = { finishDrag(commit = true) },
+                    onDragCancel = { finishDrag(commit = false) },
+                )
+            }) {
             Canvas(Modifier.matchParentSize()) {
                 frosted.record {
                     withTransform({ translate(-origin.x, -origin.y) }) { drawLayer(scene) }
@@ -68,17 +114,23 @@ fun PrismNavigationBar(scene: GraphicsLayer, selected: MainDestination,
                 drawRect(Brush.linearGradient(listOf(Color.White.copy(alpha = if (dark) .08f else .38f),
                     colors.primary.copy(alpha = .07f), colors.background.copy(alpha = .12f))))
                 val gap = 6.dp.toPx()
-                val cell = (size.width - gap * 2) / MainDestination.entries.size
-                val lensLeft = gap + destination * cell
-                val lensTop = 6.dp.toPx()
-                val lensWidth = cell
+                if (size.width <= gap * 2) return@Canvas
+                val cell = (size.width - gap * 2) / tabs.size
+                val raised = lift.coerceIn(-.15f, 1.15f)
+                val position = dragPosition ?: releasePosition ?: settled.value
+                val physicalPosition = if (rtl) tabs.lastIndex - position else position
+                val lensWidth = cell * (1f + .23f * raised)
+                val lensLeft = (gap + (physicalPosition + .5f) * cell - lensWidth / 2)
+                    .coerceIn(1.dp.toPx(), size.width - lensWidth - 1.dp.toPx())
+                val lensTop = (6f - 4f * raised).dp.toPx()
                 val lensHeight = size.height - lensTop * 2
-                val radius = CornerRadius(23.dp.toPx())
+                val radius = CornerRadius((23f + 12f * raised).dp.toPx())
                 val lensPath = Path().apply { addRoundRect(RoundRect(lensLeft, lensTop,
                     lensLeft + lensWidth, lensTop + lensHeight, radius.x, radius.y)) }
                 clipPath(lensPath) {
                     withTransform({
-                        scale(1.045f, 1.08f, Offset(lensLeft + lensWidth / 2, size.height / 2))
+                        scale(1.045f + .12f * raised, 1.08f + .14f * raised,
+                            Offset(lensLeft + lensWidth / 2, size.height / 2))
                     }) { drawLayer(frosted) }
                     drawRect(colors.primary.copy(alpha = if (dark) .18f else .12f))
                     drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) .13f else .46f), Color.Transparent)))
@@ -92,8 +144,9 @@ fun PrismNavigationBar(scene: GraphicsLayer, selected: MainDestination,
                     cornerRadius = CornerRadius(29.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
             }
             Row(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
-                MainDestination.entries.forEach { item ->
+                tabs.forEach { item ->
                     val active = selected == item
+                    val highlighted = dragPosition?.let { abs(it - item.ordinal) <= .55f } ?: active
                     val interaction = remember { MutableInteractionSource() }
                     val pressed by interaction.collectIsPressedAsState()
                     val scale by animateFloatAsState(if (pressed) .92f else 1f, spring(stiffness = 550f), label = "导航按压")
@@ -119,11 +172,11 @@ fun PrismNavigationBar(scene: GraphicsLayer, selected: MainDestination,
                         .selectable(active, interactionSource = interaction, indication = null, role = Role.Tab,
                             onClick = { onSelect(item) }).testTag(tag).graphicsLayer { scaleX = scale; scaleY = scale },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Icon(icon, null, Modifier.size(21.dp), tint = if (active) colors.primary else colors.onSurfaceVariant)
+                        Icon(icon, null, Modifier.size(21.dp), tint = if (highlighted) colors.primary else colors.onSurfaceVariant)
                         Spacer(Modifier.height(4.dp))
                         Text(label, fontSize = 10.sp, lineHeight = 13.sp,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (active) colors.onSurface else colors.onSurfaceVariant)
+                            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (highlighted) colors.primary else colors.onSurfaceVariant)
                     }
                 }
             }

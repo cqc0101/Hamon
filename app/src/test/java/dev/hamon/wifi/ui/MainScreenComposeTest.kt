@@ -14,6 +14,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.geometry.Offset
 import dev.hamon.wifi.data.ScanNotice
 import dev.hamon.wifi.data.WifiScannerState
 import dev.hamon.wifi.data.OuiLoadState
@@ -141,6 +143,31 @@ class MainScreenComposeTest {
         compose.onNodeWithTag("nav_settings").performClick()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithTag("nav_graph").assertIsSelected()
+    }
+
+    @Test fun bottomNavigationCommitsOnlyTheFinalDragPositionAndHandlesCancellation() {
+        show()
+        val navigation = compose.onNodeWithTag("prism_navigation")
+        navigation.performTouchInput {
+            down(Offset(width * .125f, centerY))
+            moveTo(Offset(width * .52f, centerY))
+        }
+        compose.onNodeWithTag("nav_list").assertIsSelected()
+        save("Hamon-navigation-drag.png")
+        navigation.performTouchInput {
+            moveTo(Offset(width * .88f, centerY))
+            moveTo(Offset(width * .37f, centerY))
+            up()
+        }
+        compose.onNodeWithTag("nav_graph").assertIsSelected()
+        compose.onNodeWithTag("channel_graph").assertExists()
+        navigation.performTouchInput {
+            down(Offset(width * .38f, centerY))
+            moveTo(Offset(width * .88f, centerY))
+            cancel()
+        }
+        compose.onNodeWithTag("nav_graph").assertIsSelected()
+        compose.onNodeWithTag("nav_settings").performClick().assertIsSelected()
     }
 
     @Test fun missingPermissionBannerRoutesToPermissionRequestAndSettings() {
