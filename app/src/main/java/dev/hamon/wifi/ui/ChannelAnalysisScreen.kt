@@ -30,7 +30,8 @@ fun ChannelAnalysisScreen(networks: List<WifiNetworkInfo>, initialBand: WifiBand
     val analysis = remember(networks, band, width, connectedBssids, dfs, nowElapsedMicros / 5_000_000) {
         ChannelAnalyzer.analyze(networks, band, width, nowElapsedMicros, connectedBssids, dfs)
     }
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 110.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { WifiBand.entries.forEach { value ->
                 FilterChip(band == value, { band = value }, label = { Text(value.label, fontSize = 11.sp) })
@@ -48,8 +49,13 @@ fun ChannelAnalysisScreen(networks: List<WifiNetworkInfo>, initialBand: WifiBand
             Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .35f)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("最佳信道参考", style = MaterialTheme.typography.titleSmall)
-                    Text(if (analysis.recommendations.isEmpty()) "样本不足或数据不完整，暂不推荐"
-                        else analysis.recommendations.joinToString("   /   ") { "CH ${it.plan.primary}" }, color = MaterialTheme.colorScheme.primary)
+                    Text(when {
+                        analysis.candidates.isEmpty() -> "当前带宽无候选，请调整带宽或 DFS 范围"
+                        analysis.samples == 0 -> "暂无近期外部样本，保留候选信道"
+                        analysis.unknownWidthSamples > 0 -> "带宽中心未知，显示主信道重叠参考"
+                        analysis.freshSamples < analysis.samples -> "观测时间不完整，保留重叠估算参考"
+                        else -> analysis.recommendations.joinToString("   /   ") { "CH ${it.plan.primary}" }
+                    }, color = MaterialTheme.colorScheme.primary)
                     Text("${analysis.samples} 个样本 · ${analysis.freshSamples} 个新鲜样本 · 忽略 ${analysis.ignoredStale} 个过期样本",
                         fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (analysis.unknownWidthSamples > 0) Text("部分 AP 缺少宽信道中心，仅显示重叠下界。", fontSize = 10.sp)

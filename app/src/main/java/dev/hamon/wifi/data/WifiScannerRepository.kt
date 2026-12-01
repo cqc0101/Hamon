@@ -54,6 +54,7 @@ data class WifiScannerState(
     val networks: List<WifiNetworkInfo> = emptyList(),
     val resultsOrigin: ResultsOrigin = ResultsOrigin.NONE,
     val notice: ScanNotice = ScanNotice.NONE,
+    val retainedBssids: Set<String> = emptySet(),
     val lastResultsReceivedAt: Instant? = null,
     /** Time of a successful SYSTEM scan broadcast, not proof our request caused it. */
     val lastSystemUpdateAt: Instant? = null,
@@ -74,6 +75,7 @@ class WifiScannerRepository(context: Context) : Closeable {
     private val mutableState = MutableStateFlow(WifiScannerState())
     val state: StateFlow<WifiScannerState> = mutableState.asStateFlow()
     private val budget = ScanRequestBudget()
+    private val observations = RecentWifiObservations()
     private var timer: Job? = null
     private var timeout: Job? = null
     private var registered = false
@@ -254,11 +256,13 @@ class WifiScannerRepository(context: Context) : Closeable {
             else -> "扫描条件尚未满足"
         }
         val permissionsRevoked = access.fineLocation != PermissionStatus.GRANTED
+        if (permissionsRevoked) observations.clear()
         mutableState.value = old.copy(
             access = access,
             phase = if (running) ScanPhase.BLOCKED else ScanPhase.STOPPED,
             notice = ScanNotice.NONE,
             networks = if (permissionsRevoked) emptyList() else old.networks,
+            retainedBssids = if (permissionsRevoked) emptySet() else old.retainedBssids,
             resultsOrigin = if (permissionsRevoked) ResultsOrigin.NONE else old.resultsOrigin,
             lastResultsReceivedAt = if (permissionsRevoked) null else old.lastResultsReceivedAt,
             lastSystemUpdateAt = if (permissionsRevoked) null else old.lastSystemUpdateAt,
@@ -280,10 +284,12 @@ class WifiScannerRepository(context: Context) : Closeable {
                 .groupBy { it.bssid.lowercase(java.util.Locale.ROOT) }
                 .map { (_, observations) -> observations.maxBy { it.lastSeenElapsedRealtimeMicros ?: 0 } }
                 .sortedByDescending { it.rssiDbm }
+            val snapshot = observations.merge(networks, elapsedMicros)
             mutableState.value = mutableState.value.copy(
                 phase = ScanPhase.RESULTS,
                 notice = if (origin == ResultsOrigin.SYSTEM_NOT_UPDATED) ScanNotice.RESULTS_NOT_UPDATED else ScanNotice.NONE,
-                networks = networks,
+                networks = snapshot.networks,
+                retainedBssids = snapshot.retainedBssids,
                 resultsOrigin = origin,
                 lastResultsReceivedAt = now,
                 lastSystemUpdateAt = if (origin == ResultsOrigin.SYSTEM_UPDATED) now

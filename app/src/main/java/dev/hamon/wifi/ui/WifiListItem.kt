@@ -41,9 +41,15 @@ import dev.hamon.wifi.domain.WifiNetworkInfo
 import dev.hamon.wifi.domain.WifiProtocol
 
 @Composable
-fun WifiListItem(network: WifiNetworkInfo, isConnected: Boolean, modifier: Modifier = Modifier, vendor: String = "未知厂商") {
+fun WifiListItem(network: WifiNetworkInfo, isConnected: Boolean, modifier: Modifier = Modifier, vendor: String = "未知厂商",
+    ageMillis: Long? = null, retained: Boolean = false) {
     val tier = signalTier(network.rssiDbm)
-    val signalColor = when (tier) {
+    val signalColor = if (!LocalHamonDark.current) when (tier) {
+        SignalTier.STRONG -> Color(0xFF28764E)
+        SignalTier.GOOD -> Color(0xFF796820)
+        SignalTier.FAIR -> Color(0xFF9A5629)
+        SignalTier.WEAK -> Color(0xFFAD3D47)
+    } else when (tier) {
         SignalTier.STRONG -> Color(0xFF5CCB9A)
         SignalTier.GOOD -> Color(0xFFD0CC72)
         SignalTier.FAIR -> Color(0xFFE9A464)
@@ -77,6 +83,8 @@ fun WifiListItem(network: WifiNetworkInfo, isConnected: Boolean, modifier: Modif
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(vendor, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 10.sp, lineHeight = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text((ageMillis?.let { "${it / 1000}s 前" } ?: "观测时间未知") + if (retained) " · 待复测" else "",
+                    fontSize = 9.sp, lineHeight = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 SmallBadge(network.security.label, false)
                 if (network.protocol != WifiProtocol.UNKNOWN) {
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {

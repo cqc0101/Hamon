@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.*
@@ -14,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Color
 import dev.hamon.wifi.BuildConfig
 import dev.hamon.wifi.data.OuiLoadState
 import dev.hamon.wifi.update.UpdateState
@@ -22,14 +27,31 @@ import dev.hamon.wifi.update.UpdateState
 @Composable
 fun SettingsScreen(rootEnabled: Boolean, rootStatus: String, ouiState: OuiLoadState,
     update: UpdateState, onBack: () -> Unit, onRoot: (Boolean) -> Unit,
-    onCheck: () -> Unit, onDownload: () -> Unit, onInstall: () -> Unit) {
-    BackHandler(onBack = onBack)
-    Scaffold(containerColor = MaterialTheme.colorScheme.background,
-        topBar = { TopAppBar(title = { Text("设置") }, navigationIcon = {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") }
-        }) }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+    onCheck: () -> Unit, onDownload: () -> Unit, onInstall: () -> Unit,
+    themeMode: ThemeMode = ThemeMode.DARK, accent: ThemeAccent = ThemeAccent.ICE,
+    onThemeMode: (ThemeMode) -> Unit = {}, onAccent: (ThemeAccent) -> Unit = {}, embedded: Boolean = false) {
+    if (!embedded) BackHandler(onBack = onBack)
+    val dark = themeMode.isDark(isSystemInDarkTheme())
+    val body: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = if (embedded) 110.dp else 0.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            SettingsCard("外观主题") {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    ThemeMode.entries.forEach { mode ->
+                        FilterChip(themeMode == mode, { onThemeMode(mode) }, label = { Text(mode.label, fontSize = 11.sp) },
+                            modifier = Modifier.testTag("theme_mode_${mode.name}"))
+                    }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    ThemeAccent.entries.forEach { color ->
+                        FilterChip(accent == color, { onAccent(color) }, label = { Text(color.label, fontSize = 11.sp) },
+                            leadingIcon = { Box(Modifier.size(12.dp).background(Color(if (dark) color.dark else color.light), CircleShape)) },
+                            modifier = Modifier.testTag("theme_accent_${color.name}"))
+                    }
+                }
+                Text("四组配色各有深浅两种，选择后立即生效并保存。暮光紫采用暗底与紫色强调。",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             SettingsCard("扫描模式") {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
@@ -65,6 +87,11 @@ fun SettingsScreen(rootEnabled: Boolean, rootStatus: String, ouiState: OuiLoadSt
             }
         }
     }
+    if (embedded) body(Modifier.fillMaxSize()) else
+        Scaffold(containerColor = MaterialTheme.colorScheme.background,
+            topBar = { TopAppBar(title = { Text("设置") }, navigationIcon = {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") }
+            }) }) { padding -> body(Modifier.fillMaxSize().padding(padding)) }
 }
 
 @Composable

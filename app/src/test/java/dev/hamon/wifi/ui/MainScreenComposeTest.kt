@@ -23,6 +23,11 @@ import java.io.File
 import org.junit.Rule
 import org.junit.Test
 import org.junit.Assert.assertEquals
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.assertIsSelected
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -92,7 +97,7 @@ class MainScreenComposeTest {
         compose.setContent { HamonTheme { SettingsScreen(false, "标准 WifiManager 模式", OuiLoadState(true, 5310),
             UpdateState(message = "发现 v0.4.0", release = GitHubRelease("v0.4.0", "https://github.com/cqc0101/Hamon/releases/download/v0.4.0/Hamon.apk", "a".repeat(64), 12000)),
             onBack = {}, onRoot = { root = it }, onCheck = { checks++ }, onDownload = { downloads++ }, onInstall = {}) } }
-        compose.onNodeWithTag("root_mode").performClick()
+        compose.onNodeWithTag("root_mode").performScrollTo().performClick()
         compose.onNodeWithTag("check_updates").performScrollTo().performClick()
         compose.onNodeWithTag("download_update").performClick()
         assertEquals(true, root)
@@ -107,6 +112,37 @@ class MainScreenComposeTest {
         save("Hamon-scan-status.png")
     }
 
+    @Test fun bottomSettingsSwitchesAllPalettesAndPreservesNavigation() {
+        var mode by mutableStateOf(ThemeMode.DARK)
+        var accent by mutableStateOf(ThemeAccent.ICE)
+        compose.setContent {
+            HamonTheme(mode.isDark(false), accent) {
+                MainScreen(PreviewFixtures.scannerState, emptySet(), {}, {}, {}, {}, {},
+                    settingsContent = {
+                        SettingsScreen(false, "标准 WifiManager 模式", OuiLoadState(true, 5310), UpdateState(),
+                            {}, {}, {}, {}, {}, themeMode = mode, accent = accent,
+                            onThemeMode = { mode = it }, onAccent = { accent = it }, embedded = true)
+                    })
+            }
+        }
+        compose.onNodeWithTag("nav_settings").performClick().assertIsSelected()
+        ThemeAccent.entries.forEach { choice ->
+            compose.onNodeWithTag("theme_accent_${choice.name}").performScrollTo().performClick()
+            save("Hamon-theme-dark-${choice.name.lowercase()}.png")
+        }
+        compose.onNodeWithTag("theme_mode_LIGHT").performClick()
+        ThemeAccent.entries.forEach { choice ->
+            compose.onNodeWithTag("theme_accent_${choice.name}").performScrollTo().performClick()
+            save("Hamon-theme-light-${choice.name.lowercase()}.png")
+        }
+        assertEquals(ThemeMode.LIGHT, mode)
+        compose.onNodeWithTag("nav_graph").performClick()
+        compose.onNodeWithTag("channel_graph").assertExists()
+        compose.onNodeWithTag("nav_settings").performClick()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithTag("nav_graph").assertIsSelected()
+    }
+
     @Test fun missingPermissionBannerRoutesToPermissionRequestAndSettings() {
         var requests = 0
         var settings = 0
@@ -115,7 +151,7 @@ class MainScreenComposeTest {
                 onOpenAppSettings = { settings++ }, onOpenLocationSettings = {}, onOpenWifiSettings = {}, onScan = {}) }
         }
         compose.onNodeWithText("授权").performClick()
-        compose.onNodeWithText("设置").performClick()
+        compose.onNode(hasText("设置") and hasAnyAncestor(hasTestTag("status_banner"))).performClick()
         assertEquals(1, requests)
         assertEquals(1, settings)
         save("Hamon-permission-status.png")

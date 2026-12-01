@@ -122,6 +122,32 @@ class WifiScannerRepositoryTest {
         } finally { repository.close() }
     }
 
+    @Test fun partialBandResultsDoNotErase24GhzAndRevocationClearsTheCache() {
+        enableSystem()
+        shadowOf(application).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val wifi = shadowOf(application.getSystemService(WifiManager::class.java))
+        val ap24 = cachedResult()
+        val ap5 = cachedResult().apply { BSSID = "02:00:00:00:00:05"; frequency = 5180 }
+        wifi.setScanResults(listOf(ap24, ap5))
+        val repository = WifiScannerRepository(application)
+        try {
+            repository.start()
+            wifi.setScanResults(listOf(ap5))
+            application.sendBroadcast(Intent(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION).putExtra(WifiManager.EXTRA_RESULTS_UPDATED, true))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(2, repository.state.value.networks.size)
+            assertTrue(repository.state.value.retainedBssids.contains(ap24.BSSID.lowercase()))
+            shadowOf(application).denyPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+            repository.refreshAccess()
+            wifi.setScanResults(emptyList())
+            shadowOf(application).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+            repository.refreshAccess()
+            application.sendBroadcast(Intent(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION).putExtra(WifiManager.EXTRA_RESULTS_UPDATED, true))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(repository.state.value.networks.isEmpty())
+        } finally { repository.close() }
+    }
+
     @Suppress("DEPRECATION")
     private fun cachedResult(): ScanResult = ScanResult().apply {
         SSID = "Cached AP"

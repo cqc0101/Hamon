@@ -19,14 +19,19 @@ enum class GraphBand(
     fun tickFrequency(channel: Int): Int = requireNotNull(WifiFrequencyUtils.channelToFrequencyMhz(channel, wifiBand))
 }
 
-data class SpectrumEnvelope(val network: WifiNetworkInfo, val range: FrequencyRange, val segmentIndex: Int) {
+data class SpectrumEnvelope(val network: WifiNetworkInfo, val range: FrequencyRange, val segmentIndex: Int,
+    val primaryOnly: Boolean = false) {
     val key: String get() = "${network.bssid}:$segmentIndex"
     val centerMhz: Float get() = ((range.lowerMhz + range.upperMhz) / 2).toFloat()
 }
 
 fun spectrumEnvelopes(networks: List<WifiNetworkInfo>, band: GraphBand): List<SpectrumEnvelope> =
     networks.filter { it.band == band.wifiBand && it.channel in band.channelRange }
-        .flatMap { network -> network.frequencyRanges.mapIndexed { index, range -> SpectrumEnvelope(network, range, index) } }
+        .flatMap { network ->
+            val known = network.frequencyRanges
+            val ranges = known.ifEmpty { listOf(WifiFrequencyUtils.bandwidthEdges(network.primaryFrequencyMhz, 20)) }
+            ranges.mapIndexed { index, range -> SpectrumEnvelope(network, range, index, known.isEmpty()) }
+        }
 
 fun rssiFraction(rssiDbm: Int): Float = ((rssiDbm.coerceIn(-100, -30) + 100) / 70f)
 

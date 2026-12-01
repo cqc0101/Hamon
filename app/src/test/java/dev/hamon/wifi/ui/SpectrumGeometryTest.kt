@@ -13,7 +13,18 @@ class SpectrumGeometryTest {
         assertEquals(5210f, envelopes[0].centerMhz, .01f)
         assertEquals(5530f, envelopes[1].centerMhz, .01f)
         assertTrue(envelopes[0].range.upperMhz < envelopes[1].range.lowerMhz)
-        assertTrue(spectrumEnvelopes(listOf(network.copy(centerFrequency0Mhz = null)), GraphBand.GHZ_5).isEmpty())
+        val partial = spectrumEnvelopes(listOf(network.copy(centerFrequency0Mhz = null)), GraphBand.GHZ_5).single()
+        assertTrue(partial.primaryOnly)
+        assertEquals(5180f, partial.centerMhz, .01f)
+    }
+
+    @Test fun missing24GhzWideCenterDoesNotEraseTheAp() {
+        val network = PreviewFixtures.networks[2].copy(centerFrequency0Mhz = null)
+        assertTrue(network.frequencyRanges.isEmpty())
+        val envelope = spectrumEnvelopes(listOf(network), GraphBand.GHZ_2_4).single()
+        assertTrue(envelope.primaryOnly)
+        assertEquals(2437f, envelope.centerMhz, .01f)
+        assertEquals(20.0, envelope.range.upperMhz - envelope.range.lowerMhz, 0.0)
     }
 
     @Test fun channel14KeepsItsSpecialSpacingAndBandIsolation() {

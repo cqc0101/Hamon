@@ -1,6 +1,7 @@
 package dev.hamon.wifi.ui
 
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -58,6 +60,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -88,11 +93,14 @@ fun MainScreen(
     onOpenWifiSettings: () -> Unit,
     onScan: () -> Unit,
     initialDestination: MainDestination = MainDestination.ACCESS_POINTS,
-    onOpenSettings: () -> Unit = onOpenAppSettings,
     onExport: ((List<WifiNetworkInfo>) -> Unit)? = null,
-    vendorLookup: (String) -> String = { "未知厂商" }
+    vendorLookup: (String) -> String = { "未知厂商" },
+    settingsContent: (@Composable () -> Unit)? = null
 ) {
     var destination by rememberSaveable { mutableStateOf(initialDestination) }
+    var previous by rememberSaveable { mutableStateOf(MainDestination.ACCESS_POINTS) }
+    BackHandler(enabled = destination == MainDestination.SETTINGS) { destination = previous }
+    val scene = rememberGraphicsLayer()
     var filter by rememberSaveable { mutableStateOf(BandFilter.ALL) }
     var sort by rememberSaveable { mutableStateOf(NetworkSort.RSSI) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -116,9 +124,18 @@ fun MainScreen(
         if (value == BandFilter.GHZ_5) graphBand = GraphBand.GHZ_5
         if (value == BandFilter.GHZ_6) graphBand = GraphBand.GHZ_6
     }
+    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().drawWithContent {
+        scene.record { this@drawWithContent.drawContent() }
+        drawLayer(scene)
+    }) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
+            if (destination == MainDestination.SETTINGS) {
+                TopAppBar(title = { Text("设置", fontSize = 23.sp, fontWeight = FontWeight.SemiBold) },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
+            } else {
             Column(Modifier.background(MaterialTheme.colorScheme.background)) {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
@@ -141,7 +158,6 @@ fun MainScreen(
                         if (onExport != null) IconButton(onClick = { onExport(visible.toList()) }, enabled = visible.isNotEmpty()) {
                             Icon(Icons.Outlined.Share, "导出当前列表")
                         }
-                        IconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Settings, "应用设置") }
                     }
                 )
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -177,29 +193,20 @@ fun MainScreen(
                         waitSeconds > 0 -> "${waitSeconds}s 后可刷新"
                         state.resultsOrigin == ResultsOrigin.CACHE || state.resultsOrigin == ResultsOrigin.SYSTEM_NOT_UPDATED -> "缓存结果"
                         lastSeen != null -> "最近观测 ${lastSeen / 1000}s 前"
+                        state.networks.isNotEmpty() -> "观测时间未知"
                         else -> "等待扫描"
                     }, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-        },
-        bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                NavigationBarItem(selected = destination == MainDestination.ACCESS_POINTS,
-                    onClick = { destination = MainDestination.ACCESS_POINTS }, modifier = Modifier.testTag("nav_list"),
-                    icon = { Icon(Icons.Outlined.Wifi, null, Modifier.size(20.dp)) }, label = { Text("AP 列表", fontSize = 11.sp) })
-                NavigationBarItem(selected = destination == MainDestination.SPECTRUM,
-                    onClick = { destination = MainDestination.SPECTRUM }, modifier = Modifier.testTag("nav_graph"),
-                    icon = { Icon(Icons.Outlined.GraphicEq, null, Modifier.size(20.dp)) }, label = { Text("频谱波形", fontSize = 11.sp) })
-                NavigationBarItem(selected = destination == MainDestination.ANALYSIS,
-                    onClick = { destination = MainDestination.ANALYSIS }, modifier = Modifier.testTag("nav_analysis"),
-                    icon = { Icon(Icons.Outlined.Insights, null, Modifier.size(20.dp)) }, label = { Text("信道分析", fontSize = 11.sp) })
             }
-        }
+        },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            ScanStatusBanner(state, waitSeconds, onRequestPermissions, onOpenAppSettings, onOpenLocationSettings, onOpenWifiSettings)
+            if (destination != MainDestination.SETTINGS)
+                ScanStatusBanner(state, waitSeconds, onRequestPermissions, onOpenAppSettings, onOpenLocationSettings, onOpenWifiSettings)
             if (destination == MainDestination.ACCESS_POINTS) {
-                LazyColumn(Modifier.fillMaxSize().testTag("ap_list"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(Modifier.fillMaxSize().testTag("ap_list"), contentPadding = PaddingValues(bottom = 110.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { Spacer(Modifier.height(3.dp)) }
                     if (visible.isEmpty()) item {
                         EmptyState(if (state.networks.isEmpty()) "尚无接入点" else "没有匹配结果",
@@ -207,15 +214,16 @@ fun MainScreen(
                     }
                     items(visible, key = { it.bssid.lowercase(java.util.Locale.ROOT) }) { network ->
                         WifiListItem(network, connectedBssids.any { it.equals(network.bssid, true) },
-                            Modifier.padding(horizontal = 16.dp).testTag("ap_${network.bssid}"), vendorLookup(network.bssid))
+                            Modifier.padding(horizontal = 16.dp).testTag("ap_${network.bssid}"), vendorLookup(network.bssid),
+                            network.ageMillis(elapsedMillis * 1000), state.retainedBssids.any { it.equals(network.bssid, true) })
                     }
                     item {
-                        Text("按 BSSID 区分接入点 · ${sort.label}", Modifier.padding(18.dp),
+                        Text("按 BSSID 区分 · 保留最近 3 分钟观测 · ${state.retainedBssids.size} 个待复测", Modifier.padding(18.dp),
                             fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             } else if (destination == MainDestination.SPECTRUM) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 110.dp)) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("信道信号包络", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -231,12 +239,21 @@ fun MainScreen(
                             }
                         }
                     }
-                    SpectrumContent(visible, graphBand, connectedBssids)
+                    SpectrumContent(visible, graphBand, connectedBssids,
+                        state.networks.count { it.band == graphBand.wifiBand }, onClearSearch = { query = "" })
                 }
-            } else {
+            } else if (destination == MainDestination.ANALYSIS) {
                 ChannelAnalysisScreen(state.networks, graphBand.wifiBand, connectedBssids, elapsedMillis * 1000)
+            } else {
+                if (settingsContent != null) settingsContent() else EmptyState("设置", "主题、扫描模式和应用更新")
             }
         }
+    }
+    }
+    PrismNavigationBar(scene, destination, onSelect = { selected ->
+        if (selected == MainDestination.SETTINGS && destination != MainDestination.SETTINGS) previous = destination
+        destination = selected
+    }, modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -278,7 +295,8 @@ private data class Banner(val title: String, val detail: String, val actionLabel
     val action: () -> Unit, val secondaryLabel: String? = null, val secondary: (() -> Unit)? = null)
 
 @Composable
-private fun SpectrumContent(networks: List<WifiNetworkInfo>, band: GraphBand, connectedBssids: Set<String>) {
+private fun SpectrumContent(networks: List<WifiNetworkInfo>, band: GraphBand, connectedBssids: Set<String>,
+    unfilteredCount: Int, onClearSearch: () -> Unit) {
     val envelopes = remember(networks, band) { spectrumEnvelopes(networks, band) }
     val plotted = envelopes.map { it.network }.distinctBy { it.bssid }
     val missingCenters = networks.count { it.band == band.wifiBand && it.channel in band.channelRange && it.frequencyRanges.isEmpty() }
@@ -287,15 +305,18 @@ private fun SpectrumContent(networks: List<WifiNetworkInfo>, band: GraphBand, co
     if (band == GraphBand.GHZ_6) Text("蓝色刻度标记 PSC 优先发现信道", Modifier.padding(horizontal = 16.dp),
         color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
     ChannelGraphCanvas(networks, band, Modifier.padding(top = 8.dp), connectedBssids)
-    if (plotted.isEmpty()) Text("当前频段没有可绘制的接入点。", Modifier.padding(16.dp), fontSize = 12.sp)
-    if (missingCenters > 0) Text("$missingCenters 个 AP 缺少宽信道中心频率，保留在列表中。",
+    if (plotted.isEmpty()) {
+        if (unfilteredCount > 0) TextButton(onClick = onClearSearch) { Text("清除搜索，查看该频段 $unfilteredCount 个 AP", fontSize = 12.sp) }
+        else Text("尚未收到该频段观测，等待下一轮扫描。", Modifier.padding(16.dp), fontSize = 12.sp)
+    }
+    if (missingCenters > 0) Text("$missingCenters 个 AP 的宽中心未知：虚线仅表示已确认的主 20 MHz。",
         Modifier.padding(horizontal = 16.dp, vertical = 6.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text("扫描信号示意，非实测频谱功率。拥挤标签会错位避让；完整名称见图例。",
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     plotted.forEach { network ->
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            Box(Modifier.size(7.dp).background(spectrumColor(network.bssid), RoundedCornerShape(2.dp)))
+            Box(Modifier.size(7.dp).background(spectrumColor(network.bssid, LocalHamonDark.current), RoundedCornerShape(2.dp)))
             Text(network.displaySsid, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp)
             Text("CH ${network.channel}  ${network.rssiDbm} dBm", fontFamily = FontFamily.Monospace, fontSize = 10.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)

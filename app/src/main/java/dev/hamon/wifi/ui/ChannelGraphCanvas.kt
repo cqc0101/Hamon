@@ -23,6 +23,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
@@ -41,8 +42,12 @@ private val spectrumPalette = listOf(
     Color(0xFF7ABCE3), Color(0xFF9DABD8), Color(0xFF64C3BA),
     Color(0xFFCEAD79), Color(0xFFBD99CA), Color(0xFF8BBE90), Color(0xFFD58D9D)
 )
-fun spectrumColor(bssid: String): Color =
-    spectrumPalette[(bssid.lowercase(java.util.Locale.ROOT).hashCode() ushr 1) % spectrumPalette.size]
+private val lightSpectrumPalette = listOf(Color(0xFF246A94), Color(0xFF634C94), Color(0xFF287A65),
+    Color(0xFF856226), Color(0xFF814B8D), Color(0xFF56743D), Color(0xFF9C4864))
+fun spectrumColor(bssid: String, dark: Boolean = true): Color {
+    val palette = if (dark) spectrumPalette else lightSpectrumPalette
+    return palette[(bssid.lowercase(java.util.Locale.ROOT).hashCode() ushr 1) % palette.size]
+}
 
 /** Original scan-derived envelopes. Frequency spacing stays physical, including channel 14. */
 @Composable
@@ -52,6 +57,7 @@ fun ChannelGraphCanvas(
 ) {
     val envelopes = remember(networks, band) { spectrumEnvelopes(networks, band) }
     val colors = MaterialTheme.colorScheme
+    val dark = LocalHamonDark.current
     val density = LocalDensity.current
     val textPaint = remember(density) {
         TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -83,7 +89,7 @@ fun ChannelGraphCanvas(
                 drawRect(colors.surface)
                 for (rssi in -100..-30 step 10) {
                     val ordinate = y(rssi)
-                    drawLine(colors.outlineVariant.copy(alpha = .6f), Offset(left, ordinate), Offset(right, ordinate), 1.dp.toPx())
+                    drawLine(colors.outlineVariant.copy(alpha = colors.outlineVariant.alpha * .6f), Offset(left, ordinate), Offset(right, ordinate), 1.dp.toPx())
                     axisPaint.textAlign = Paint.Align.RIGHT
                     drawContext.canvas.nativeCanvas.drawText("$rssi", left - 7.dp.toPx(), ordinate + 3.dp.toPx(), axisPaint)
                 }
@@ -93,7 +99,7 @@ fun ChannelGraphCanvas(
                     val abscissa = x(band.tickFrequency(channel).toFloat())
                     val psc = band == GraphBand.GHZ_6 && dev.hamon.wifi.domain.WifiFrequencyUtils.is6GhzPsc(band.tickFrequency(channel))
                     axisPaint.color = (if (psc) colors.primary else colors.onSurfaceVariant).toArgb()
-                    drawLine(colors.outlineVariant.copy(alpha = .3f), Offset(abscissa, top), Offset(abscissa, bottom), 1.dp.toPx())
+                    drawLine(colors.outlineVariant.copy(alpha = colors.outlineVariant.alpha * .3f), Offset(abscissa, top), Offset(abscissa, bottom), 1.dp.toPx())
                     drawLine(colors.outline, Offset(abscissa, bottom), Offset(abscissa, bottom + 4.dp.toPx()), 1.dp.toPx())
                     axisPaint.textAlign = Paint.Align.CENTER
                     drawContext.canvas.nativeCanvas.drawText("$channel", abscissa, bottom + 17.dp.toPx(), axisPaint)
@@ -107,7 +113,7 @@ fun ChannelGraphCanvas(
                         val center = (start + end) / 2
                         val peak = y(envelope.network.rssiDbm)
                         val connected = connectedBssids.any { it.equals(envelope.network.bssid, true) }
-                        val color = spectrumColor(envelope.network.bssid)
+                        val color = spectrumColor(envelope.network.bssid, dark)
                         val curve = Path().apply {
                             moveTo(start, bottom)
                             quadraticTo((start + center) / 2, peak, center, peak)
@@ -118,7 +124,8 @@ fun ChannelGraphCanvas(
                             listOf(color.copy(alpha = if (connected) .32f else .20f), color.copy(alpha = .015f)),
                             startY = peak, endY = max(bottom, peak + 1f)))
                         drawPath(curve, color.copy(alpha = if (connected) 1f else .8f),
-                            style = Stroke(if (connected) 2.4.dp.toPx() else 1.4.dp.toPx()))
+                            style = Stroke(if (connected) 2.4.dp.toPx() else 1.4.dp.toPx(),
+                                pathEffect = if (envelope.primaryOnly) PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx())) else null))
                     }
                 }
                 // Outlined labels are placed after all curves; strong / connected APs have priority.
@@ -138,7 +145,7 @@ fun ChannelGraphCanvas(
                 val envelopeByKey = priority.associateBy { it.key }
                 placements.forEach { placed ->
                     val envelope = envelopeByKey.getValue(placed.label.key)
-                    val color = spectrumColor(envelope.network.bssid)
+                    val color = spectrumColor(envelope.network.bssid, dark)
                     val bounds = placed.bounds
                     val labelAnchor = Offset(bounds.left + bounds.width / 2, bounds.bottom)
                     drawLine(color.copy(alpha = .35f), labelAnchor,

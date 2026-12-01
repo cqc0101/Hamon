@@ -14,6 +14,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.core.view.WindowCompat
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -36,8 +39,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            HamonTheme {
-                var settingsVisible by rememberSaveable { mutableStateOf(false) }
+            val themeMode by model.preferences.themeMode.collectAsStateWithLifecycle()
+            val accent by model.preferences.themeAccent.collectAsStateWithLifecycle()
+            val dark = themeMode.isDark(isSystemInDarkTheme())
+            HamonTheme(darkTheme = dark, accent = accent) {
+                SideEffect {
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = !dark
+                        isAppearanceLightNavigationBars = !dark
+                    }
+                }
                 val uiScope = rememberCoroutineScope()
                 val state by model.scanner.state.collectAsStateWithLifecycle()
                 val ouiState by model.oui.state.collectAsStateWithLifecycle()
@@ -49,14 +60,7 @@ class MainActivity : ComponentActivity() {
                 val permissions = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestMultiplePermissions()
                 ) { model.scanner.refreshAccess(); model.connection.refreshAccess() }
-                if (settingsVisible) SettingsScreen(rootEnabled, rootStatus, ouiState, update,
-                    onBack = { settingsVisible = false }, onRoot = model.preferences::setRootMode,
-                    onCheck = model::checkUpdates, onDownload = model::downloadUpdate, onInstall = {
-                        if (!packageManager.canRequestPackageInstalls()) {
-                            pendingInstall = true
-                            openSettings(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
-                        } else uiScope.launch { installDownloadedUpdate() }
-                    }) else MainScreen(
+                MainScreen(
                     state = state,
                     connectedBssids = connectedBssids,
                     onRequestPermissions = { permissions.launch(WifiScannerRepository.runtimePermissions()) },
@@ -67,13 +71,25 @@ class MainActivity : ComponentActivity() {
                     onOpenLocationSettings = { openSettings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
                     onOpenWifiSettings = { openSettings(Intent(Settings.ACTION_WIFI_SETTINGS)) },
                     onScan = model.scanner::requestScan,
-                    onOpenSettings = { settingsVisible = true },
                     vendorLookup = { bssid -> if (ouiState.loaded) model.oui.lookup(bssid) else "载入中" },
                     onExport = { snapshot -> uiScope.launch {
                         try { startActivity(model.survey.shareIntent(model.survey.createReport(snapshot))) }
                         catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                         catch (_: Exception) { Toast.makeText(this@MainActivity, "导出失败，请重试", Toast.LENGTH_SHORT).show() }
-                    } }
+                    } },
+                    settingsContent = {
+                        SettingsScreen(rootEnabled, rootStatus, ouiState, update,
+                            onBack = {}, onRoot = model.preferences::setRootMode,
+                            onCheck = model::checkUpdates, onDownload = model::downloadUpdate,
+                            onInstall = {
+                                if (!packageManager.canRequestPackageInstalls()) {
+                                    pendingInstall = true
+                                    openSettings(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                                } else uiScope.launch { installDownloadedUpdate() }
+                            }, themeMode = themeMode, accent = accent,
+                            onThemeMode = model.preferences::setThemeMode, onAccent = model.preferences::setThemeAccent,
+                            embedded = true)
+                    }
                 )
             }
         }

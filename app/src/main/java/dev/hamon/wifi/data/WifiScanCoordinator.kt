@@ -21,6 +21,7 @@ class WifiScanCoordinator(
     private var rootActive = false
     private var running = false
     private var rootJob: Job? = null
+    private val rootObservations = RecentWifiObservations()
     init { scope.launch { standard.state.collect { if (!rootActive) mutableState.value = it } } }
 
     fun setRootEnabled(enabled: Boolean) {
@@ -44,6 +45,7 @@ class WifiScanCoordinator(
                 standard.refreshAccess()
                 val access = standard.state.value.access
                 if (!access.canScan) {
+                    if (access.fineLocation != PermissionStatus.GRANTED) rootObservations.clear()
                     mutableState.value = standard.state.value.copy(phase = ScanPhase.BLOCKED)
                 } else {
                     mutableState.value = mutableState.value.copy(access = access, phase = ScanPhase.SCANNING,
@@ -51,8 +53,9 @@ class WifiScanCoordinator(
                     try {
                         val networks = root.scan().sortedByDescending { it.rssiDbm }
                         val now = Instant.now()
+                        val snapshot = rootObservations.merge(networks, android.os.SystemClock.elapsedRealtimeNanos() / 1000)
                         mutableState.value = WifiScannerState(access = access, phase = ScanPhase.RESULTS,
-                            networks = networks, resultsOrigin = ResultsOrigin.SYSTEM_UPDATED,
+                            networks = snapshot.networks, retainedBssids = snapshot.retainedBssids, resultsOrigin = ResultsOrigin.SYSTEM_UPDATED,
                             lastResultsReceivedAt = now, lastSystemUpdateAt = now, message = "Root 主动扫描已更新")
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { fallback("iw 或驱动不可用，已回退标准扫描"); return@launch }
