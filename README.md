@@ -1,6 +1,44 @@
 # Hamon · Wi-Fi 扫描与信道分析
 
-从零编写的 Android Wi-Fi 扫描引擎、接入点列表与原创 Canvas 信道包络图。应用名称为 Hamon，包名为 `dev.hamon.wifi`，当前版本 0.2.0。项目未以第三方 Wi-Fi 分析器为参考；仅使用官方平台 API 与声明的通用依赖。所有界面图标来自 AndroidX Material Icons Extended，桌面图标也是同一套 `Icons.Rounded.Wifi` 的矢量路径，无网络图片或位图资源。
+从零编写的 Android Wi-Fi 扫描、地勘与信道分析工具。应用名称为 Hamon，包名为 `dev.hamon.wifi`，当前版本 0.3.0。项目未以第三方 Wi-Fi 分析器为参考；仅使用官方平台 API 与声明的通用依赖。所有界面图标来自 AndroidX Material Icons Extended，桌面图标也是同一套 `Icons.Rounded.Wifi` 的矢量路径，无网络图片或位图资源。
+
+## 第三阶段功能与模块
+
+### 信道拥挤度和推荐
+
+`domain/ChannelAnalyzer.kt` 生成按带宽对齐的候选区间，并以频率重叠比例和 RSSI 相对功率计算负载：`load = Σ 10^((RSSI + 65)/10) × overlapMHz / candidateWidthMHz`，显示指数 `100 × (1 − exp(−load/3))`，越低越好。排名比较未压缩的 load，避免强信号饱和为 100 后失去顺序。它是相对重叠估算，**不是实际 airtime、噪声、吞吐量或干扰功率测量**。
+
+分析使用完整扫描快照，不受搜索词影响，排除当前连接 BSSID；同一设备的多个其他 BSSID 仍是多个逻辑 AP，无法仅凭扫描结果推算它们的实际占空比。忽略超过 120 秒的观测。时间未知、没有样本或宽信道中心缺失时不宣称最佳信道；缺失宽中心的 AP 仅以主 20 MHz 形成负载下界。2.4 GHz 推荐 20 MHz 下的 1/6/11；5 GHz 支持 20/40/80/160 MHz，DFS 默认关闭；6 GHz 支持 20/40/80/160/320 MHz，等负载时优先 PSC。候选只是信道规划数学，实际使用须以路由器、地区和硬件支持为准，不自动修改路由器。
+
+`ui/ChannelAnalysisScreen.kt` 提供第三个底部导航页面“信道分析”，展示推荐、有效样本数、宽度、DFS 开关、重叠 AP 数和指数条。
+
+### 6 GHz 频谱
+
+`GraphBand.GHZ_6` 覆盖 5935 MHz 特殊信道 2，以及 5955–7115 MHz 主 20 MHz 信道 1–233。保持真实频率间距；PSC 刻度采用蓝色和圆点标记。宽信道仍使用真实 centerFreq0/1，支持 320 MHz 和非连续 80+80；横向滚动查看完整坐标。
+
+### 离线 OUI
+
+`data/OuiLookupManager.kt` 在 IO 线程从 `assets/oui.csv` 加载后原子替换只读哈希映射，查询同步、离线、无需网络。随包提供经 IEEE MA-L 注册表核对的 **5,310 条常见网络厂商前缀子集**，包含 Cisco、Huawei、H3C、Ruijie、Ubiquiti、TP-Link、Juniper 等。它不是全球全量数据库；未收录返回未知，组播和本地管理/随机地址分别标注，不从随机 MAC 猜品牌。列表直接显示查询结果。
+
+维护数据可手动运行 `python tools/update_oui.py`，只访问 [IEEE 官方注册表](https://standards-oui.ieee.org/oui/oui.csv) 提取事实数据，不引入第三方扫描器代码。厂商短名是登记组织的归一化，不保证等同于设备零售品牌。
+
+### 地勘导出
+
+`data/SurveyExporter.kt` 将工具栏当前筛选、排序后的快照导出到私有 cache/surveys，再通过仅授权该目录的 FileProvider 和系统分享面板交付；无需存储权限。CSV 带 UTF-8 BOM、CRLF 行结束和 RFC 4180 双引号转义，含 observed_at、SSID、BSSID、vendor、band、channel、bandwidth_mhz、rssi_dbm、security、exported_at。SSID 中的逗号、引号、换行及中文正确保留；对可能成为电子表格公式的 SSID/厂商文本加单引号保护。隐藏 SSID 保持空值。不会自动发送或上传扫描记录。
+
+### 可选 Root 主动扫描
+
+`data/RootWifiScanner.kt` 包括可注入的命令执行器和独立 `IwScanParser`。设置开关默认关闭，**默认模式绝不运行 su**。开启后执行 `su -c id` 验证 UID 0，再以 `iw dev` 检测接口（优先 wlan0），执行 `iw dev wlan0 scan` 或经严格字符校验的其他无线接口。退出或取消会销毁子进程，读取上限 2 MiB；授权等待 10 秒、扫描等待 18 秒。解析 BSS、SSID UTF-8 转义、RSSI、频率、带宽/中心、协议、安全方式及 last seen。
+
+`data/WifiScanCoordinator.kt` 确保标准和 Root 轮询不同时运行。Root 前台每次完成后等待约 8 秒；授权被拒、缺少 iw、驱动不支持或输出无法识别时自动关闭 Root 设置并回退 WifiManager。Root 模式仍保留应用的位置权限、定位和 Wi-Fi 开关检查。未使用厂商私有 API，不能保证手机内置 iw、内核驱动或固件允许更高扫描频率；无法可靠解析的 IE 字段保持未知。不会修改连接、监管域、SELinux、系统扫描节流开关或代理。
+
+### GitHub 更新
+
+设置 → 检测更新 → 下载更新 → 安装并重开。`update/GitHubUpdateManager.kt` 使用公开 GitHub Releases latest API；不携带令牌、不在启动时联网检查。仅接受本仓库 HTTPS APK、有效 SHA-256 摘要和大小范围，下载后校验字节数、摘要、包名、版本名、递增 versionCode 与当前签名一致，验证成功才提供安装入口。`AppVersion` 数字比较，忽略草稿和预发布，不把 0.10 错当成小于 0.3。
+
+`update/UpdateInstaller.kt` 通过 PackageInstaller Session 提交，要求系统交互确认。首次安装来源未授权时跳转系统“允许安装未知应用”，返回后继续。安装成功后的 MY_PACKAGE_REPLACED 接收器仅在用户发起更新后请求重开；部分系统后台启动策略可能阻止自动重开，可点击安装器“打开”。不提供静默安装或绕过系统安装确认。APK 不兼容签名时拒绝覆盖安装。
+
+GitHub Release APK 采用 Release 优化构建，并沿用本机此前 0.2.0 的调试密钥以保持本次覆盖升级兼容；这是内部使用的兼容签名，不是新建生产密钥。私钥不提交、不打包进源码。未来构建更新必须使用同一密钥，否则会被系统和应用签名校验拒绝。命令：`.\gradlew.bat assembleRelease '-Phamon.compatibleSigning=true'`；不传该参数时 Release 保持未签名，供维护者配置正式签名。
 
 ## 第二阶段界面
 
@@ -8,7 +46,7 @@
 - `WifiListItem.kt`：突出 dBm、绿/黄/橙/红四档动态信号条、等宽 BSSID、安全方式、协议徽章、信道和带宽标签；按连接回调返回的 BSSID 高亮，绝不只比较 SSID。
 - `ChannelGraphCanvas.kt`：Compose Canvas 原创双二次贝塞尔抛物线，半透明渐变填充、稳定 BSSID 配色和文字描边；横轴保持真实频率间隔，2.4 GHz 信道 14 的特殊间距不会被抹平。纵轴为 -100 到 -30 dBm。
 - `SpectrumGeometry.kt`：独立的曲线区间与文字避让计算。宽信道按 centerFreq0/1 画包络，80+80 保持两段，缺少中心频率不猜测。拥挤时优先已连接及较强 AP，标签在峰附近错位并连接引导线；空间不足时仍保留曲线与完整图例。
-- 图表支持 2.4 GHz 信道 1–14、5 GHz 信道 36–165，横向滚动查看。6 GHz 可正常筛选和显示列表，本阶段不提供 6 GHz 图表；选择 6 GHz 后明确显示说明。
+- 图表支持 2.4 GHz 信道 1–14、5 GHz 信道 36–165，以及新增 6 GHz 信道 1–233（含特殊信道 2），横向滚动查看。
 - 状态横幅区分精确位置缺失、定位关闭、Wi-Fi 关闭、本地请求间隔、系统拒绝、结果未更新和超时。公开 API 不提供每次拒绝的确定原因，因此显示“可能系统节流或硬件繁忙”，不会假称已经确诊节流。
 - 曲线为扫描 RSSI 与名义带宽的示意，不是频谱仪测得的实际射频功率。图表外的 5 GHz 主信道仍可在列表查看。
 
@@ -43,7 +81,7 @@ chmod +x gradlew
 ./gradlew assembleDebug testDebugUnitTest lintDebug
 ```
 
-APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。首次运行点击“授权访问”，选择**精确位置**，并开启 Wi-Fi 和系统定位。永久拒绝后通过应用内“设置”进入系统授权页。运行不需要互联网权限、Root、前台服务、后台位置或外部存储权限。
+调试 APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。首次运行点击“授权访问”，选择**精确位置**，并开启 Wi-Fi 和系统定位。永久拒绝后通过权限横幅的“设置”进入系统授权页。标准扫描、OUI 和分析离线工作；INTERNET 只用于主动更新操作，REQUEST_INSTALL_PACKAGES 用于用户确认的更新安装。不需要前台服务、后台位置或外部存储权限，Root 是可选项。
 
 本项目固定一组兼容 API 35 的稳定依赖，未宣称采用当前最新版本：AGP 8.9.2、Gradle 8.11.1、Kotlin/Compose Compiler 2.0.21、Compose BOM 2025.04.01、Material Icons Extended 1.7.8、Activity 1.10.1、Lifecycle 2.8.7、Core 1.15.0、Coroutines 1.9.0。`compileSdk=35`、`targetSdk=35`、`minSdk=26`。
 
@@ -131,9 +169,9 @@ Android 11+ 调用 `getWifiStandard()`，映射 11n→Wi-Fi 4、11ac→Wi-Fi 5�
 
 项目包含频率全编号往返、特殊频率、PSC、分段边界、加密方式、扫描预算和 Android API 映射 / 权限 / 生命周期测试。构建结果见交付目录中的验证报告。Robolectric 测试使用其 Android 模拟框架，不等同于真实 Wi-Fi 射频验证。
 
-未进行本机连接手机的安装、真实 AP 扫描或各厂商后台策略测试。交付包含第二阶段 AP 列表与 2.4/5 GHz 信道包络，不包含最佳信道推荐、抓包或 6 GHz 图表。实际 Activity 使用真实扫描引擎；假数据仅供 Preview 与测试。
+用户已反馈此前基础扫描和频谱正常。本次扩展未执行真实手机 Root/iw、6 GHz/320 MHz 射频和实际覆盖安装验收；这不由 Robolectric 模拟测试替代。实际 Activity 使用真实扫描引擎；假数据仅供 Preview 与测试。应用不含抓包或噪声测量。
 
-已连接标记由 `WifiConnectionRepository` 提供：API 31+ 使用带 `FLAG_INCLUDE_LOCATION_INFO` 的 Wi-Fi transport 网络回调读取 `WifiInfo`，API 26–30 使用兼容的连接信息。新增普通权限 ACCESS_NETWORK_STATE，不需要 INTERNET。连接回调随 Activity 停止注销，丢失网络、缺权限、脱敏 BSSID 或权限撤销时不保留虚假连接标记。多 STA 设备可以同时标记回调报告的多个已关联 BSSID，不将其混同于默认互联网出口。
+已连接标记由 `WifiConnectionRepository` 提供：API 31+ 使用带 `FLAG_INCLUDE_LOCATION_INFO` 的 Wi-Fi transport 网络回调读取 `WifiInfo`，API 26–30 使用兼容的连接信息，使用普通权限 ACCESS_NETWORK_STATE。连接回调随 Activity 停止注销，丢失网络、缺权限、脱敏 BSSID 或权限撤销时不保留虚假连接标记。多 STA 设备可以同时标记回调报告的多个已关联 BSSID，不将其混同于默认互联网出口。
 
 ## 官方依据
 

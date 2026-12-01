@@ -41,7 +41,7 @@ import dev.hamon.wifi.domain.WifiNetworkInfo
 import dev.hamon.wifi.domain.WifiProtocol
 
 @Composable
-fun WifiListItem(network: WifiNetworkInfo, isConnected: Boolean, modifier: Modifier = Modifier) {
+fun WifiListItem(network: WifiNetworkInfo, isConnected: Boolean, modifier: Modifier = Modifier, vendor: String = "未知厂商") {
     val tier = signalTier(network.rssiDbm)
     val signalColor = when (tier) {
         SignalTier.STRONG -> Color(0xFF5CCB9A)
@@ -74,6 +74,8 @@ fun WifiListItem(network: WifiNetworkInfo, isConnected: Boolean, modifier: Modif
                         color = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                 }
                 Text(network.bssid, maxLines = 1, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(vendor, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 10.sp, lineHeight = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 SmallBadge(network.security.label, false)
                 if (network.protocol != WifiProtocol.UNKNOWN) {

@@ -10,10 +10,15 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollTo
 import dev.hamon.wifi.data.ScanNotice
 import dev.hamon.wifi.data.WifiScannerState
+import dev.hamon.wifi.data.OuiLoadState
+import dev.hamon.wifi.update.UpdateState
+import dev.hamon.wifi.update.GitHubRelease
 import java.io.File
 import org.junit.Rule
 import org.junit.Test
@@ -50,7 +55,7 @@ class MainScreenComposeTest {
         compose.onNodeWithTag("ap_A2:10:20:30:40:06").assertExists()
     }
 
-    @Test fun graphBandSwitchAnd6GhzFallbackWork() {
+    @Test fun graphBandSwitchAnd6GhzSpectrumWork() {
         show(MainDestination.SPECTRUM)
         compose.onNodeWithTag("channel_graph").assertExists()
         save("Hamon-spectrum-24.png")
@@ -58,9 +63,42 @@ class MainScreenComposeTest {
         compose.onNodeWithTag("channel_graph").assertExists()
         save("Hamon-spectrum-5.png")
         compose.onNodeWithTag("filter_GHZ_6").performClick()
+        compose.onNodeWithTag("channel_graph").assertExists()
+        save("Hamon-spectrum-6.png")
         compose.onNodeWithTag("visible_count").assertTextEquals("显示 1 / 8")
         compose.onNodeWithTag("nav_list").performClick()
         compose.onNodeWithTag("ap_A2:10:20:30:40:08").assertExists()
+    }
+
+    @Test fun analysisAndExportActionsUseTheRightData() {
+        var exported = -1
+        compose.setContent { HamonTheme { MainScreen(PreviewFixtures.scannerState, emptySet(), {}, {}, {}, {}, {},
+            onExport = { exported = it.size }, vendorLookup = { "预览厂商" }) } }
+        compose.onNodeWithTag("filter_GHZ_2_4").performClick()
+        compose.onNodeWithTag("nav_analysis").performClick()
+        compose.onNodeWithText("最佳信道参考").assertExists()
+        save("Hamon-channel-analysis.png")
+        compose.onNodeWithTag("nav_list").performClick()
+        compose.onNodeWithTag("visible_count").assertTextEquals("显示 4 / 8")
+        compose.onNodeWithTag("refresh").assertExists()
+        compose.onNodeWithContentDescription("导出当前列表").performClick()
+        assertEquals(4, exported)
+    }
+
+    @Test fun settingsRootAndGitHubUpdateActionsAreWired() {
+        var root = false
+        var checks = 0
+        var downloads = 0
+        compose.setContent { HamonTheme { SettingsScreen(false, "标准 WifiManager 模式", OuiLoadState(true, 5310),
+            UpdateState(message = "发现 v0.4.0", release = GitHubRelease("v0.4.0", "https://github.com/cqc0101/Hamon/releases/download/v0.4.0/Hamon.apk", "a".repeat(64), 12000)),
+            onBack = {}, onRoot = { root = it }, onCheck = { checks++ }, onDownload = { downloads++ }, onInstall = {}) } }
+        compose.onNodeWithTag("root_mode").performClick()
+        compose.onNodeWithTag("check_updates").performScrollTo().performClick()
+        compose.onNodeWithTag("download_update").performClick()
+        assertEquals(true, root)
+        assertEquals(1, checks)
+        assertEquals(1, downloads)
+        save("Hamon-settings.png")
     }
 
     @Test fun rejectedScanShowsAnActionableBanner() {

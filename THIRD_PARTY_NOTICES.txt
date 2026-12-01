@@ -18,3 +18,11 @@ https://dl.google.com/dl/android/maven2/androidx/compose/material/material-icons
 Path: commonMain/androidx/compose/material/icons/rounded/Wifi.kt
 
 Required upstream license texts are included in dependencies and in LICENSE-Material-Icons.txt.
+
+Offline OUI factual registry subset:
+Source: IEEE Registration Authority MA-L registry
+https://standards-oui.ieee.org/oui/oui.csv
+Extracted 2026-12-01. Includes 5,310 assigned prefixes for common network-equipment
+vendors. Short vendor labels normalize registrant names; they do not establish
+the retail brand of a device or identify locally administered/randomized MACs.
+The CSV contains registry facts, not third-party implementation code.

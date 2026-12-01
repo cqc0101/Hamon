@@ -28,6 +28,8 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -85,7 +87,10 @@ fun MainScreen(
     onOpenLocationSettings: () -> Unit,
     onOpenWifiSettings: () -> Unit,
     onScan: () -> Unit,
-    initialDestination: MainDestination = MainDestination.ACCESS_POINTS
+    initialDestination: MainDestination = MainDestination.ACCESS_POINTS,
+    onOpenSettings: () -> Unit = onOpenAppSettings,
+    onExport: ((List<WifiNetworkInfo>) -> Unit)? = null,
+    vendorLookup: (String) -> String = { "未知厂商" }
 ) {
     var destination by rememberSaveable { mutableStateOf(initialDestination) }
     var filter by rememberSaveable { mutableStateOf(BandFilter.ALL) }
@@ -109,6 +114,7 @@ fun MainScreen(
         filter = value
         if (value == BandFilter.GHZ_2_4) graphBand = GraphBand.GHZ_2_4
         if (value == BandFilter.GHZ_5) graphBand = GraphBand.GHZ_5
+        if (value == BandFilter.GHZ_6) graphBand = GraphBand.GHZ_6
     }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -132,7 +138,10 @@ fun MainScreen(
                             if (state.phase == ScanPhase.SCANNING) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 1.5.dp)
                             else Icon(Icons.Outlined.Refresh, "手动刷新")
                         }
-                        IconButton(onClick = onOpenAppSettings) { Icon(Icons.Outlined.Settings, "应用设置") }
+                        if (onExport != null) IconButton(onClick = { onExport(visible.toList()) }, enabled = visible.isNotEmpty()) {
+                            Icon(Icons.Outlined.Share, "导出当前列表")
+                        }
+                        IconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Settings, "应用设置") }
                     }
                 )
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -181,6 +190,9 @@ fun MainScreen(
                 NavigationBarItem(selected = destination == MainDestination.SPECTRUM,
                     onClick = { destination = MainDestination.SPECTRUM }, modifier = Modifier.testTag("nav_graph"),
                     icon = { Icon(Icons.Outlined.GraphicEq, null, Modifier.size(20.dp)) }, label = { Text("频谱波形", fontSize = 11.sp) })
+                NavigationBarItem(selected = destination == MainDestination.ANALYSIS,
+                    onClick = { destination = MainDestination.ANALYSIS }, modifier = Modifier.testTag("nav_analysis"),
+                    icon = { Icon(Icons.Outlined.Insights, null, Modifier.size(20.dp)) }, label = { Text("信道分析", fontSize = 11.sp) })
             }
         }
     ) { padding ->
@@ -195,32 +207,34 @@ fun MainScreen(
                     }
                     items(visible, key = { it.bssid.lowercase(java.util.Locale.ROOT) }) { network ->
                         WifiListItem(network, connectedBssids.any { it.equals(network.bssid, true) },
-                            Modifier.padding(horizontal = 16.dp).testTag("ap_${network.bssid}"))
+                            Modifier.padding(horizontal = 16.dp).testTag("ap_${network.bssid}"), vendorLookup(network.bssid))
                     }
                     item {
                         Text("按 BSSID 区分接入点 · ${sort.label}", Modifier.padding(18.dp),
                             fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-            } else {
+            } else if (destination == MainDestination.SPECTRUM) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("信道信号包络", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             GraphBand.entries.forEach { band ->
-                                FilterChip(selected = graphBand == band && filter != BandFilter.GHZ_6,
-                                    onClick = { graphBand = band; chooseBand(if (band == GraphBand.GHZ_2_4) BandFilter.GHZ_2_4 else BandFilter.GHZ_5) },
+                                FilterChip(selected = graphBand == band,
+                                    onClick = { graphBand = band; chooseBand(when (band) {
+                                        GraphBand.GHZ_2_4 -> BandFilter.GHZ_2_4
+                                        GraphBand.GHZ_5 -> BandFilter.GHZ_5
+                                        GraphBand.GHZ_6 -> BandFilter.GHZ_6
+                                    }) },
                                     label = { Text(band.label, fontSize = 10.sp) }, modifier = Modifier.testTag("graph_${band.name}"))
                             }
                         }
                     }
-                    if (filter == BandFilter.GHZ_6) {
-                        EmptyState("6 GHz 列表可用", "本阶段频谱坐标支持 2.4 / 5 GHz；选择上方频段查看曲线。")
-                    } else {
-                        SpectrumContent(visible, graphBand, connectedBssids)
-                    }
+                    SpectrumContent(visible, graphBand, connectedBssids)
                 }
+            } else {
+                ChannelAnalysisScreen(state.networks, graphBand.wifiBand, connectedBssids, elapsedMillis * 1000)
             }
         }
     }
@@ -270,6 +284,8 @@ private fun SpectrumContent(networks: List<WifiNetworkInfo>, band: GraphBand, co
     val missingCenters = networks.count { it.band == band.wifiBand && it.channel in band.channelRange && it.frequencyRanges.isEmpty() }
     Text("${plotted.size} AP · 横向滑动查看完整信道", Modifier.padding(horizontal = 16.dp),
         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+    if (band == GraphBand.GHZ_6) Text("蓝色刻度标记 PSC 优先发现信道", Modifier.padding(horizontal = 16.dp),
+        color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
     ChannelGraphCanvas(networks, band, Modifier.padding(top = 8.dp), connectedBssids)
     if (plotted.isEmpty()) Text("当前频段没有可绘制的接入点。", Modifier.padding(16.dp), fontSize = 12.sp)
     if (missingCenters > 0) Text("$missingCenters 个 AP 缺少宽信道中心频率，保留在列表中。",

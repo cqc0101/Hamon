@@ -8,7 +8,7 @@ enum class BandFilter(val label: String, val band: WifiBand?) {
     GHZ_5("5 GHz", WifiBand.GHZ_5), GHZ_6("6 GHz", WifiBand.GHZ_6)
 }
 enum class NetworkSort(val label: String) { RSSI("信号强度 ↓"), CHANNEL("信道号 ↑") }
-enum class MainDestination { ACCESS_POINTS, SPECTRUM }
+enum class MainDestination { ACCESS_POINTS, SPECTRUM, ANALYSIS }
 
 fun presentNetworks(
     networks: List<WifiNetworkInfo>, bandFilter: BandFilter, query: String, sort: NetworkSort

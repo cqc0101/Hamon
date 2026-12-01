@@ -11,7 +11,9 @@ enum class GraphBand(
 ) {
     GHZ_2_4("2.4 GHz", WifiBand.GHZ_2_4, 2400f, 2496f, 1..14, (1..14).toList(), 420),
     GHZ_5("5 GHz", WifiBand.GHZ_5, 5160f, 5845f, 36..165,
-        (36..64 step 4).toList() + (100..144 step 4).toList() + (149..165 step 4).toList(), 800);
+        (36..64 step 4).toList() + (100..144 step 4).toList() + (149..165 step 4).toList(), 800),
+    GHZ_6("6 GHz", WifiBand.GHZ_6, 5925f, 7125f, 1..233,
+        listOf(2) + (1..233 step 4).toList(), 1380);
 
     fun frequencyFraction(frequencyMhz: Float): Float = (frequencyMhz - lowerMhz) / (upperMhz - lowerMhz)
     fun tickFrequency(channel: Int): Int = requireNotNull(WifiFrequencyUtils.channelToFrequencyMhz(channel, wifiBand))

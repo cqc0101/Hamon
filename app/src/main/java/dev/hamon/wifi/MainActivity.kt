@@ -14,6 +14,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import dev.hamon.wifi.ui.SettingsScreen
+import dev.hamon.wifi.update.UpdateInstaller
+import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.hamon.wifi.data.WifiScannerRepository
 import dev.hamon.wifi.ui.MainScreen
@@ -22,19 +30,33 @@ import dev.hamon.wifi.ui.HamonViewModel
 
 class MainActivity : ComponentActivity() {
     private val model: HamonViewModel by viewModels()
+    private var pendingInstall = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             HamonTheme {
+                var settingsVisible by rememberSaveable { mutableStateOf(false) }
+                val uiScope = rememberCoroutineScope()
                 val state by model.scanner.state.collectAsStateWithLifecycle()
+                val ouiState by model.oui.state.collectAsStateWithLifecycle()
+                val rootEnabled by model.preferences.rootMode.collectAsStateWithLifecycle()
+                val rootStatus by model.scanner.rootStatus.collectAsStateWithLifecycle()
+                val update by model.updates.state.collectAsStateWithLifecycle()
                 val connectedBssids by model.connection.connectedBssids.collectAsStateWithLifecycle()
                 LaunchedEffect(state.access.canScan) { model.connection.refreshAccess() }
                 val permissions = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestMultiplePermissions()
                 ) { model.scanner.refreshAccess(); model.connection.refreshAccess() }
-                MainScreen(
+                if (settingsVisible) SettingsScreen(rootEnabled, rootStatus, ouiState, update,
+                    onBack = { settingsVisible = false }, onRoot = model.preferences::setRootMode,
+                    onCheck = model::checkUpdates, onDownload = model::downloadUpdate, onInstall = {
+                        if (!packageManager.canRequestPackageInstalls()) {
+                            pendingInstall = true
+                            openSettings(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                        } else uiScope.launch { installDownloadedUpdate() }
+                    }) else MainScreen(
                     state = state,
                     connectedBssids = connectedBssids,
                     onRequestPermissions = { permissions.launch(WifiScannerRepository.runtimePermissions()) },
@@ -44,9 +66,31 @@ class MainActivity : ComponentActivity() {
                     },
                     onOpenLocationSettings = { openSettings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
                     onOpenWifiSettings = { openSettings(Intent(Settings.ACTION_WIFI_SETTINGS)) },
-                    onScan = model.scanner::requestScan
+                    onScan = model.scanner::requestScan,
+                    onOpenSettings = { settingsVisible = true },
+                    vendorLookup = { bssid -> if (ouiState.loaded) model.oui.lookup(bssid) else "载入中" },
+                    onExport = { snapshot -> uiScope.launch {
+                        try { startActivity(model.survey.shareIntent(model.survey.createReport(snapshot))) }
+                        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                        catch (_: Exception) { Toast.makeText(this@MainActivity, "导出失败，请重试", Toast.LENGTH_SHORT).show() }
+                    } }
                 )
             }
+        }
+    }
+
+    private suspend fun installDownloadedUpdate() {
+        val file = model.updates.state.value.downloaded ?: return
+        try { UpdateInstaller(this).install(file) }
+        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { Toast.makeText(this, "无法启动更新安装，请重试", Toast.LENGTH_SHORT).show() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (pendingInstall) {
+            pendingInstall = false
+            if (packageManager.canRequestPackageInstalls()) lifecycleScope.launch { installDownloadedUpdate() }
         }
     }
 

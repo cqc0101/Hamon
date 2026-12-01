@@ -91,10 +91,13 @@ fun ChannelGraphCanvas(
                 drawContext.canvas.nativeCanvas.drawText("dBm", 7.dp.toPx(), 15.dp.toPx(), axisPaint)
                 band.ticks.forEach { channel ->
                     val abscissa = x(band.tickFrequency(channel).toFloat())
+                    val psc = band == GraphBand.GHZ_6 && dev.hamon.wifi.domain.WifiFrequencyUtils.is6GhzPsc(band.tickFrequency(channel))
+                    axisPaint.color = (if (psc) colors.primary else colors.onSurfaceVariant).toArgb()
                     drawLine(colors.outlineVariant.copy(alpha = .3f), Offset(abscissa, top), Offset(abscissa, bottom), 1.dp.toPx())
                     drawLine(colors.outline, Offset(abscissa, bottom), Offset(abscissa, bottom + 4.dp.toPx()), 1.dp.toPx())
                     axisPaint.textAlign = Paint.Align.CENTER
                     drawContext.canvas.nativeCanvas.drawText("$channel", abscissa, bottom + 17.dp.toPx(), axisPaint)
+                    if (psc) drawCircle(colors.primary, 1.5.dp.toPx(), Offset(abscissa, bottom + 24.dp.toPx()))
                 }
                 val ordered = envelopes.sortedBy { it.network.rssiDbm }
                 clipRect(left, top, right, bottom) {
@@ -168,4 +171,12 @@ private fun Graph24Preview() {
 private fun Graph5Preview() {
     HamonTheme { ChannelGraphCanvas(PreviewFixtures.networks, GraphBand.GHZ_5,
         connectedBssids = setOf(PreviewFixtures.CONNECTED_BSSID)) }
+}
+
+@Preview(name = "6 GHz · PSC / 320 MHz", widthDp = 1000, heightDp = 380)
+@Composable
+private fun Graph6Preview() {
+    HamonTheme { ChannelGraphCanvas(PreviewFixtures.networks + PreviewFixtures.networks.last().copy(
+        bssid = "A2:10:20:30:40:09", ssid = "Hamon Wi-Fi 7", primaryFrequencyMhz = 6115,
+        bandwidth = dev.hamon.wifi.domain.ChannelBandwidth.MHZ_320, centerFrequency0Mhz = 6105), GraphBand.GHZ_6) }
 }
