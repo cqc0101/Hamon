@@ -93,12 +93,14 @@ class WifiScannerRepositoryTest {
         try {
             repository.start()
             assertEquals(ScanPhase.WAITING, repository.state.value.phase)
+            assertEquals(ScanNotice.SYSTEM_REJECTED, repository.state.value.notice)
             assertEquals(ResultsOrigin.CACHE, repository.state.value.resultsOrigin)
             val cached = repository.state.value.networks.single()
             application.sendBroadcast(Intent(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
                 .putExtra(WifiManager.EXTRA_RESULTS_UPDATED, false))
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(ResultsOrigin.SYSTEM_NOT_UPDATED, repository.state.value.resultsOrigin)
+            assertEquals(ScanNotice.RESULTS_NOT_UPDATED, repository.state.value.notice)
             assertEquals(cached.lastSeenElapsedRealtimeMicros,
                 repository.state.value.networks.single().lastSeenElapsedRealtimeMicros)
             assertNull(repository.state.value.lastSystemUpdateAt)
@@ -116,6 +118,7 @@ class WifiScannerRepositoryTest {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(16))
             assertEquals(ScanPhase.WAITING, repository.state.value.phase)
             assertTrue(repository.state.value.message.contains("15 秒"))
+            assertEquals(ScanNotice.TIMEOUT, repository.state.value.notice)
         } finally { repository.close() }
     }
 

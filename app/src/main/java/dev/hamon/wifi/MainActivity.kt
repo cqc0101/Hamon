@@ -13,9 +13,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.hamon.wifi.data.WifiScannerRepository
-import dev.hamon.wifi.ui.HamonScreen
+import dev.hamon.wifi.ui.MainScreen
 import dev.hamon.wifi.ui.HamonTheme
 import dev.hamon.wifi.ui.HamonViewModel
 
@@ -28,11 +29,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             HamonTheme {
                 val state by model.scanner.state.collectAsStateWithLifecycle()
+                val connectedBssids by model.connection.connectedBssids.collectAsStateWithLifecycle()
+                LaunchedEffect(state.access.canScan) { model.connection.refreshAccess() }
                 val permissions = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestMultiplePermissions()
-                ) { model.scanner.refreshAccess() }
-                HamonScreen(
+                ) { model.scanner.refreshAccess(); model.connection.refreshAccess() }
+                MainScreen(
                     state = state,
+                    connectedBssids = connectedBssids,
                     onRequestPermissions = { permissions.launch(WifiScannerRepository.runtimePermissions()) },
                     onOpenAppSettings = {
                         openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -59,10 +63,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         model.scanner.start()
+        model.connection.start()
     }
 
     override fun onStop() {
         model.scanner.stop()
+        model.connection.stop()
         super.onStop()
     }
 }

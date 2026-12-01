@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 enum class PermissionStatus { GRANTED, DENIED, NOT_APPLICABLE }
 enum class ScanPhase { STOPPED, BLOCKED, SCANNING, WAITING, RESULTS, ERROR }
 enum class ResultsOrigin { NONE, CACHE, SYSTEM_UPDATED, SYSTEM_NOT_UPDATED }
+enum class ScanNotice { NONE, REQUEST_BUDGET, SYSTEM_REJECTED, TIMEOUT, RESULTS_NOT_UPDATED }
 
 data class WifiAccessState(
     val hasWifiHardware: Boolean = false,
@@ -52,6 +53,7 @@ data class WifiScannerState(
     val phase: ScanPhase = ScanPhase.STOPPED,
     val networks: List<WifiNetworkInfo> = emptyList(),
     val resultsOrigin: ResultsOrigin = ResultsOrigin.NONE,
+    val notice: ScanNotice = ScanNotice.NONE,
     val lastResultsReceivedAt: Instant? = null,
     /** Time of a successful SYSTEM scan broadcast, not proof our request caused it. */
     val lastSystemUpdateAt: Instant? = null,
@@ -148,6 +150,7 @@ class WifiScannerRepository(context: Context) : Closeable {
         }
         mutableState.value = mutableState.value.copy(
             phase = ScanPhase.STOPPED,
+            notice = ScanNotice.NONE,
             nextRequestElapsedRealtimeMillis = null,
             message = "前台扫描已暂停；列表保留上次结果"
         )
@@ -174,6 +177,7 @@ class WifiScannerRepository(context: Context) : Closeable {
         if (wait > 0) {
             mutableState.value = mutableState.value.copy(
                 phase = ScanPhase.WAITING,
+                notice = ScanNotice.REQUEST_BUDGET,
                 nextRequestElapsedRealtimeMillis = now + wait,
                 message = "等待扫描间隔；仍接收系统扫描广播"
             )
@@ -184,6 +188,7 @@ class WifiScannerRepository(context: Context) : Closeable {
             val accepted = wifiManager?.startScan() == true
             mutableState.value = mutableState.value.copy(
                 phase = if (accepted) ScanPhase.SCANNING else ScanPhase.WAITING,
+                notice = if (accepted) ScanNotice.NONE else ScanNotice.SYSTEM_REJECTED,
                 nextRequestElapsedRealtimeMillis = now + ScanRequestBudget.MIN_INTERVAL_MILLIS,
                 message = if (accepted) "已请求扫描，等待系统结果" else
                     "系统未接受扫描请求：可能节流、空闲或硬件忙；保留旧结果"
@@ -195,6 +200,7 @@ class WifiScannerRepository(context: Context) : Closeable {
                     if (running && mutableState.value.phase == ScanPhase.SCANNING) {
                         mutableState.value = mutableState.value.copy(
                             phase = ScanPhase.WAITING,
+                            notice = ScanNotice.TIMEOUT,
                             message = "15 秒内未收到结果广播；保留旧结果并等待下一轮"
                         )
                     }
@@ -251,6 +257,7 @@ class WifiScannerRepository(context: Context) : Closeable {
         mutableState.value = old.copy(
             access = access,
             phase = if (running) ScanPhase.BLOCKED else ScanPhase.STOPPED,
+            notice = ScanNotice.NONE,
             networks = if (permissionsRevoked) emptyList() else old.networks,
             resultsOrigin = if (permissionsRevoked) ResultsOrigin.NONE else old.resultsOrigin,
             lastResultsReceivedAt = if (permissionsRevoked) null else old.lastResultsReceivedAt,
@@ -275,6 +282,7 @@ class WifiScannerRepository(context: Context) : Closeable {
                 .sortedByDescending { it.rssiDbm }
             mutableState.value = mutableState.value.copy(
                 phase = ScanPhase.RESULTS,
+                notice = if (origin == ResultsOrigin.SYSTEM_NOT_UPDATED) ScanNotice.RESULTS_NOT_UPDATED else ScanNotice.NONE,
                 networks = networks,
                 resultsOrigin = origin,
                 lastResultsReceivedAt = now,

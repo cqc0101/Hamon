@@ -1,6 +1,26 @@
-# Hamon · 第一阶段
+# Hamon · Wi-Fi 扫描与信道分析
 
-从零编写的 Android Wi-Fi 扫描引擎与可运行的 Compose 宿主。应用名称为 Hamon，包名为 `dev.hamon.wifi`。项目未以第三方 Wi-Fi 分析器为参考；仅使用官方平台 API 与声明的通用依赖。所有界面图标来自 AndroidX Material Icons Extended，桌面图标也是同一套 `Icons.Rounded.Wifi` 的矢量路径，无网络图片或位图资源。
+从零编写的 Android Wi-Fi 扫描引擎、接入点列表与原创 Canvas 信道包络图。应用名称为 Hamon，包名为 `dev.hamon.wifi`，当前版本 0.2.0。项目未以第三方 Wi-Fi 分析器为参考；仅使用官方平台 API 与声明的通用依赖。所有界面图标来自 AndroidX Material Icons Extended，桌面图标也是同一套 `Icons.Rounded.Wifi` 的矢量路径，无网络图片或位图资源。
+
+## 第二阶段界面
+
+- `MainScreen.kt`：深冷灰 Material 3 界面，显示 AP 总数、刷新与设置；全部 / 2.4 / 5 / 6 GHz 筛选、SSID/BSSID 搜索、RSSI 降序 / 数字信道升序。筛选、搜索、排序与当前页通过 `rememberSaveable` 保留。
+- `WifiListItem.kt`：突出 dBm、绿/黄/橙/红四档动态信号条、等宽 BSSID、安全方式、协议徽章、信道和带宽标签；按连接回调返回的 BSSID 高亮，绝不只比较 SSID。
+- `ChannelGraphCanvas.kt`：Compose Canvas 原创双二次贝塞尔抛物线，半透明渐变填充、稳定 BSSID 配色和文字描边；横轴保持真实频率间隔，2.4 GHz 信道 14 的特殊间距不会被抹平。纵轴为 -100 到 -30 dBm。
+- `SpectrumGeometry.kt`：独立的曲线区间与文字避让计算。宽信道按 centerFreq0/1 画包络，80+80 保持两段，缺少中心频率不猜测。拥挤时优先已连接及较强 AP，标签在峰附近错位并连接引导线；空间不足时仍保留曲线与完整图例。
+- 图表支持 2.4 GHz 信道 1–14、5 GHz 信道 36–165，横向滚动查看。6 GHz 可正常筛选和显示列表，本阶段不提供 6 GHz 图表；选择 6 GHz 后明确显示说明。
+- 状态横幅区分精确位置缺失、定位关闭、Wi-Fi 关闭、本地请求间隔、系统拒绝、结果未更新和超时。公开 API 不提供每次拒绝的确定原因，因此显示“可能系统节流或硬件繁忙”，不会假称已经确诊节流。
+- 曲线为扫描 RSSI 与名义带宽的示意，不是频谱仪测得的实际射频功率。图表外的 5 GHz 主信道仍可在列表查看。
+
+信号档位：强 ≥ -55 dBm；良好 -67 至 -56；较弱 -80 至 -68；弱 < -80。数值和条数同时呈现，不只依赖颜色。
+
+## Compose Preview
+
+Android Studio 打开上述三个 UI 文件切换到 Split / Design 可预览：完整列表、完整频谱、缺权限横幅、已连接 Wi-Fi 7 卡片、隐藏弱信号卡片、2.4 GHz 叠加曲线和 5 GHz 宽信道。
+
+假数据集中于 `PreviewFixtures.kt`，为本项目手工构造的确定性样本；实际 Activity 从未使用假数据。Preview 没有启动扫描、申请权限或注册网络回调。`MainScreen`、`WifiListItem` 和 `ChannelGraphCanvas` 均通过参数注入数据，可以单独复用。
+
+`MainScreenComposeTest` 用相同假数据运行真实 Compose 点击、搜索、频段与导航测试，并在 `app/build/reports/ui-previews` 保存渲染 PNG，作为验证产物而非应用图片资源。
 
 ## 构建与运行
 
@@ -40,9 +60,16 @@ app/src/main/java/dev/hamon/wifi/
     WifiScanResultMapper.kt            Android ScanResult 到领域模型
     WifiScannerRepository.kt           权限快照、广播、StateFlow、定时与清理
     ScanRequestBudget.kt               单仓库实例的扫描请求预算
+    WifiConnectionRepository.kt        连接 BSSID 回调、权限处理与清理
   ui/
     HamonViewModel.kt                  仓库所有权与最终销毁
-    HamonScreen.kt                     Material 3 扫描列表与状态界面
+    MainScreen.kt                      筛选、搜索、排序、状态横幅与导航
+    WifiListItem.kt                    接入点卡片与动态信号条
+    ChannelGraphCanvas.kt              原创 Canvas 信道包络
+    SpectrumGeometry.kt                曲线区间、坐标与标签避让
+    WifiPresentation.kt                纯函数筛选、排序与信号档位
+    PreviewFixtures.kt                 仅供 Preview 和测试的假数据
+    HamonTheme.kt                      深冷色 Material 3 主题
 ```
 
 领域层不依赖 Android；映射层集中处理 API 版本差异。Repository 不持有 Activity，不弹权限窗口，不自动修改 Wi-Fi 或定位开关。Activity 在 `onStart()`/`onStop()` 成对启动和停止；ViewModel 清理时永久关闭仓库。`StateFlow` 对外只读，Compose 使用 `collectAsStateWithLifecycle()` 收集。所有仓库变更入口限定主线程，避免广播和定时器并发修改状态。
@@ -104,7 +131,9 @@ Android 11+ 调用 `getWifiStandard()`，映射 11n→Wi-Fi 4、11ac→Wi-Fi 5�
 
 项目包含频率全编号往返、特殊频率、PSC、分段边界、加密方式、扫描预算和 Android API 映射 / 权限 / 生命周期测试。构建结果见交付目录中的验证报告。Robolectric 测试使用其 Android 模拟框架，不等同于真实 Wi-Fi 射频验证。
 
-未进行本机连接手机的安装、真实 AP 扫描或各厂商后台策略测试；交付不包含信道占用图、最佳信道推荐、抓包或第二阶段分析页面。第一阶段基础列表为真实扫描引擎的运行入口，无模拟网络数据。
+未进行本机连接手机的安装、真实 AP 扫描或各厂商后台策略测试。交付包含第二阶段 AP 列表与 2.4/5 GHz 信道包络，不包含最佳信道推荐、抓包或 6 GHz 图表。实际 Activity 使用真实扫描引擎；假数据仅供 Preview 与测试。
+
+已连接标记由 `WifiConnectionRepository` 提供：API 31+ 使用带 `FLAG_INCLUDE_LOCATION_INFO` 的 Wi-Fi transport 网络回调读取 `WifiInfo`，API 26–30 使用兼容的连接信息。新增普通权限 ACCESS_NETWORK_STATE，不需要 INTERNET。连接回调随 Activity 停止注销，丢失网络、缺权限、脱敏 BSSID 或权限撤销时不保留虚假连接标记。多 STA 设备可以同时标记回调报告的多个已关联 BSSID，不将其混同于默认互联网出口。
 
 ## 官方依据
 
