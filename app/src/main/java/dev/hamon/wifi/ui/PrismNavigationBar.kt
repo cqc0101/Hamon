@@ -130,8 +130,8 @@ fun PrismNavigationBar(scene: GraphicsLayer, selected: MainDestination,
                 if (Build.VERSION.SDK_INT >= 31) frosted.renderEffect = blur
                 drawLayer(frosted)
                 drawRect(colors.surface.copy(alpha = tintAlpha))
-                drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) .14f else .42f),
-                    Color.Transparent, Color.Black.copy(alpha = if (dark) .27f else .08f))))
+                drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) .10f else .34f),
+                    Color.Transparent)))
                 if (optics == null || !drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
                     val lens = lensBounds() ?: return@Canvas
                     clipPath(Path().apply { addRoundRect(lens) }) {
@@ -201,8 +201,8 @@ fun PrismNavigationBar(scene: GraphicsLayer, selected: MainDestination,
                         translate(0f, outset) { drawLayer(frosted) }
                         drawRect(colors.surface.copy(alpha = if (dark) .42f else .56f))
                         drawRect(colors.primary.copy(alpha = if (dark) .07f else .045f))
-                        drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) .16f else .43f),
-                            Color.Transparent, Color.Black.copy(alpha = if (dark) .15f else .04f))))
+                        drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) .14f else .38f),
+                            Color.Transparent)))
                         translate(0f, outset) { drawLayer(labels) }
                     }
                     optics.apply(refracted, lens, size.width, size.height, raised, (5f + 9f * raised).dp.toPx())
