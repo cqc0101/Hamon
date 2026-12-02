@@ -30,15 +30,15 @@ internal class PrismRefraction {
                 : (corner.x > corner.y ? float2(sign(local.x), 0.0) : float2(0.0, sign(local.y)));
 
             float rim = 1.0 - smoothstep(0.0, bevel, depth);
-            float bend = rim * rim * bevel * (0.58 + 1.02 * lift);
-            float2 sampleAt = center + local * (0.97 - 0.11 * lift) - normal * bend;
+            float bend = rim * bevel * (0.15 + 1.12 * lift);
+            float2 sampleAt = center + local * (1.0 - 0.13 * lift) - normal * bend;
             half4 pixel = bar.eval(clamp(sampleAt, float2(0.5), sampleBounds - 0.5));
             float angle = dot(normal, normalize(float2(-0.48, -1.0)));
-            float highlight = exp(-depth / max(bevel * 0.18, 1.0));
-            float rimOffset = (depth - bevel * 0.46) / max(bevel * 0.18, 1.0);
+            float highlight = exp(-depth / max(bevel * 0.10, 1.0));
+            float rimOffset = (depth - bevel * 0.52) / max(bevel * 0.19, 1.0);
             float innerRim = exp(-rimOffset * rimOffset);
-            pixel.rgb *= half(1.0 - innerRim * (0.13 + lift * 0.24) * (0.5 + 0.5 * abs(normal.y)));
-            float glint = highlight * (0.12 + 0.39 * max(angle, 0.0) + 0.14 * max(-angle, 0.0));
+            pixel.rgb *= half(1.0 - innerRim * (0.035 + lift * 0.50) * (0.24 + 0.76 * abs(normal.y)));
+            float glint = highlight * (0.045 + lift * (0.11 + 0.52 * max(angle, 0.0) + 0.32 * max(-angle, 0.0)));
             pixel.rgb = mix(pixel.rgb, half3(pixel.a), half(glint));
             return pixel;
         }

@@ -24,7 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -32,6 +31,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -73,32 +73,32 @@ fun PrismNavigationBar(scene: GraphicsLayer, selected: MainDestination,
         if (!dragging) {
             releasePosition?.let { settled.snapTo(it) }
             releasePosition = null
-            settled.animateTo(selected.ordinal.toFloat(), spring(dampingRatio = .62f, stiffness = 410f))
+            settled.animateTo(selected.ordinal.toFloat(), spring(dampingRatio = .53f, stiffness = 390f))
         }
     }
     val lift by animateFloatAsState(
-        if (dragging) 1f else 0f, spring(dampingRatio = .58f, stiffness = 460f), label = "玻璃透镜形变"
+        if (dragging) 1f else 0f, spring(dampingRatio = .60f, stiffness = 340f), label = "玻璃透镜形变"
     )
     val shape = RoundedCornerShape(50)
     val tintAlpha = if (Build.VERSION.SDK_INT < 31) .94f else if (dark) .59f else .71f
-    fun DrawScope.lensBounds(): RoundRect? {
+    val barHeight = 76.dp
+    val lensOutset = 7.dp
+    fun DrawScope.lensBounds(outset: Float = 0f): RoundRect? {
         val gap = 6.dp.toPx()
         if (size.width <= gap * 2) return null
         val cell = (size.width - gap * 2) / tabs.size
         val raised = lift.coerceIn(-.15f, 1.15f)
         val position = dragPosition ?: releasePosition ?: settled.value
         val physicalPosition = if (rtl) tabs.lastIndex - position else position
-        val width = cell * (1f + .25f * raised)
+        val width = cell * (.97f + .36f * raised)
         val left = (gap + (physicalPosition + .5f) * cell - width / 2)
             .coerceIn(1.dp.toPx(), size.width - width - 1.dp.toPx())
-        val top = (6f - 4f * raised).dp.toPx()
-        val radius = minOf((27f + 8f * raised).dp.toPx(), width / 2, size.height / 2 - top)
+        val top = (5f - (if (outset > 0f) 9.5f else 4f) * raised).dp.toPx() + outset
+        val radius = minOf((31f + 9f * raised).dp.toPx(), width / 2, size.height / 2 - top)
         return RoundRect(left, top, left + width, size.height - top, radius, radius)
     }
     Box(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp)) {
-        Box(Modifier.fillMaxWidth().height(76.dp)
-            .shadow(18.dp, shape, ambientColor = Color.Black.copy(alpha = .28f), spotColor = Color.Black.copy(alpha = .32f))
-            .clip(shape)
+        Box(Modifier.fillMaxWidth().height(barHeight)
             .onGloballyPositioned { origin = it.positionInRoot() }
             .testTag("prism_navigation")
             .pointerInput(tabs, rtl) {
@@ -123,7 +123,7 @@ fun PrismNavigationBar(scene: GraphicsLayer, selected: MainDestination,
                     onDragCancel = { finishDrag(commit = false) },
                 )
             }) {
-            Canvas(Modifier.matchParentSize()) {
+            Canvas(Modifier.matchParentSize().clip(shape)) {
                 frosted.record {
                     withTransform({ translate(-origin.x, -origin.y) }) { drawLayer(scene) }
                 }
@@ -191,20 +191,21 @@ fun PrismNavigationBar(scene: GraphicsLayer, selected: MainDestination,
                 }
             }
             if (Build.VERSION.SDK_INT >= 33 && optics != null) {
-                Canvas(Modifier.matchParentSize()) {
+                Canvas(Modifier.align(Alignment.Center).fillMaxWidth().requiredHeight(barHeight + lensOutset * 2)) {
                     if (!drawContext.canvas.nativeCanvas.isHardwareAccelerated) return@Canvas
-                    val lens = lensBounds() ?: return@Canvas
+                    val outset = lensOutset.toPx()
+                    val lens = lensBounds(outset) ?: return@Canvas
                     val raised = lift.coerceIn(0f, 1f)
                     refracted.record {
                         drawRect(colors.surface)
-                        drawLayer(frosted)
-                        drawRect(colors.surface.copy(alpha = .54f))
-                        drawRect(colors.primary.copy(alpha = if (dark) .12f else .07f))
-                        drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) .20f else .36f),
-                            Color.Transparent, Color.Black.copy(alpha = if (dark) .18f else .04f))))
-                        drawLayer(labels)
+                        translate(0f, outset) { drawLayer(frosted) }
+                        drawRect(colors.surface.copy(alpha = if (dark) .42f else .56f))
+                        drawRect(colors.primary.copy(alpha = if (dark) .07f else .045f))
+                        drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) .16f else .43f),
+                            Color.Transparent, Color.Black.copy(alpha = if (dark) .15f else .04f))))
+                        translate(0f, outset) { drawLayer(labels) }
                     }
-                    optics.apply(refracted, lens, size.width, size.height, raised, (8f + 5f * raised).dp.toPx())
+                    optics.apply(refracted, lens, size.width, size.height, raised, (5f + 9f * raised).dp.toPx())
                     clipPath(Path().apply { addRoundRect(lens) }) { drawLayer(refracted) }
                 }
             }
