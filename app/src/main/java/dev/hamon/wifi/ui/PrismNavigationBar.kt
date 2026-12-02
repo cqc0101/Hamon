@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GraphicEq
@@ -49,6 +50,11 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+private fun trackCorner(size: Size) = CornerRadius(
+    x = minOf(size.width / 2, size.height * .62f),
+    y = size.height / 2,
+)
+
 /** Original backdrop compositor: cropped scene, blur, a moving magnifying lens and edge lights. */
 @Composable
 fun PrismNavigationBar(scene: GraphicsLayer, selected: MainDestination,
@@ -79,9 +85,14 @@ fun PrismNavigationBar(scene: GraphicsLayer, selected: MainDestination,
     val lift by animateFloatAsState(
         if (dragging) 1f else 0f, spring(dampingRatio = .60f, stiffness = 340f), label = "玻璃透镜形变"
     )
-    val shape = RoundedCornerShape(50)
+    val shape = remember {
+        GenericShape { size, _ ->
+            val corner = trackCorner(size)
+            addRoundRect(RoundRect(0f, 0f, size.width, size.height, corner.x, corner.y))
+        }
+    }
     val tintAlpha = if (Build.VERSION.SDK_INT < 31) .94f else if (dark) .59f else .71f
-    val barHeight = 76.dp
+    val barHeight = 70.dp
     val lensOutset = 7.dp
     fun DrawScope.lensBounds(outset: Float = 0f): RoundRect? {
         val gap = 6.dp.toPx()
@@ -94,7 +105,7 @@ fun PrismNavigationBar(scene: GraphicsLayer, selected: MainDestination,
         val left = (gap + (physicalPosition + .5f) * cell - width / 2)
             .coerceIn(1.dp.toPx(), size.width - width - 1.dp.toPx())
         val top = (5f - (if (outset > 0f) 9.5f else 4f) * raised).dp.toPx() + outset
-        val radius = minOf((31f + 9f * raised).dp.toPx(), width / 2, size.height / 2 - top)
+        val radius = minOf(width / 2, size.height / 2 - top)
         return RoundRect(left, top, left + width, size.height - top, radius, radius)
     }
     Box(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -146,7 +157,7 @@ fun PrismNavigationBar(scene: GraphicsLayer, selected: MainDestination,
                 }
                 drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) .42f else .86f),
                     Color.White.copy(alpha = .09f), Color.White.copy(alpha = .25f))),
-                    cornerRadius = CornerRadius(size.height / 2), style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()))
+                    cornerRadius = trackCorner(size), style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()))
             }
             Row(Modifier.fillMaxSize().drawWithContent {
                 if (optics != null && drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
@@ -178,7 +189,7 @@ fun PrismNavigationBar(scene: GraphicsLayer, selected: MainDestination,
                         MainDestination.ANALYSIS -> "nav_analysis"
                         MainDestination.SETTINGS -> "nav_settings"
                     }
-                    Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(23.dp))
+                    Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(50))
                         .selectable(active, interactionSource = interaction, indication = null, role = Role.Tab,
                             onClick = { onSelect(item) }).testTag(tag).graphicsLayer { scaleX = scale; scaleY = scale },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {

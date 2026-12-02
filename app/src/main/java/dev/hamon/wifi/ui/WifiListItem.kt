@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Wifi
@@ -64,10 +64,17 @@ fun WifiListItem(network: WifiNetworkInfo, isConnected: Boolean, modifier: Modif
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.width(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("${network.rssiDbm}", color = signalColor, fontSize = 24.sp, lineHeight = 28.sp,
-                    fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
-                Text("dBm", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 12.sp)
+            Column(Modifier.widthIn(min = 76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(
+                    Modifier.align(Alignment.End).semantics(mergeDescendants = true) {},
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text("${network.rssiDbm}", Modifier.alignByBaseline(), maxLines = 1,
+                        color = signalColor, fontSize = 21.sp, lineHeight = 25.sp,
+                        fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+                    Text("dBm", Modifier.alignByBaseline(), maxLines = 1,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 12.sp)
+                }
                 Spacer(Modifier.height(5.dp))
                 SignalBars(tier, signalColor)
             }
